@@ -51,8 +51,9 @@ function rectGap(b, x, y, w, h) {
   const dx = Math.max(0, b.x - (x + w), x - (b.x + b.w)), dy = Math.max(0, b.y - (y + h), y - (b.y + b.h));
   return Math.hypot(dx, dy);
 }
-function zoningBlock(type, x, y) {
-  const d = BUILD[type]; if (!d || !d.zone) return null;
+function zoningBlock(type, x, y, face) {
+  const d0 = BUILD[type]; if (!d0 || !d0.zone) return null;
+  const d = Object.assign({}, d0, faceDims(type, face | 0));
   for (const b of G.buildings) {
     if (!d.zone.near.includes(b.type)) continue;
     if (rectGap(b, x, y, d.w, d.h) < d.zone.r) return `Too close to the ${BUILD[b.type].name.toLowerCase()} (keep ${d.zone.r} tiles away)`;
@@ -91,6 +92,7 @@ function applyDark(x) {
     D.suspended = false; D.unrest = 0; G.termStart = G.month - (TERM_MONTHS - 4); G.campaign = null; G.opponent = null;
     notify('Elections are restored. The vote is in four months.', 'info');
   }
+  if (x.calm) D.unrest = 0;
   if (x.conscript) D.conscripted = true;
   if (x.fort) D.fort += x.fort;
   if (x.repMult) D.repMult *= x.repMult;
@@ -250,9 +252,8 @@ DECISIONS.push(
     text: 'Sheriff Dalton Kerr says the Republic\'s garrison is three weeks away if trouble comes. He proposes a city militia of local volunteers. The question is who they swear their oath to.',
     voices: [['Sheriff Kerr', 'Men fight harder for a face they know than for a flag in the capital.'], ['Republic liaison', 'A militia loyal to one man is called a private army, mayor.']],
     choices: [
-      { label: 'They swear loyalty to you', fx: { integrity: -8, dark: { authority: 15, suspicion: 10 }, mod: { label: 'Mayor\'s militia', months: -1, crime: -0.02, upkeep: 100, fac: { business: 3, greens: -4, families: -2 } } } },
-      { label: 'They swear to the city charter', fx: { integrity: 2, dark: { authority: 5 }, mod: { label: 'Charter militia', months: -1, crime: -0.02, upkeep: 100, fac: { families: 2 } } } },
-      { label: 'No militia', fx: { mod: { label: 'Thin on protection', months: 12, crime: 0.01, fac: { families: -2, greens: 3 } } } },
+      { label: 'They swear loyalty to you', fx: { integrity: -8, dark: { authority: 15, suspicion: 10 }, mod: { label: 'Mayor\'s militia', months: -1, crime: -0.02, upkeep: 100 } } },
+      { label: 'No militia', fx: { integrity: 3, mod: { label: 'Thin on protection', months: 12, crime: 0.01, fac: { families: -2, greens: 3 } } } },
     ],
   },
   {
@@ -261,8 +262,7 @@ DECISIONS.push(
     text: () => `Loyal councillors propose a state of emergency "until order is restored". The coming election would be suspended indefinitely. The Republic will not like it, and if the people turn on you there will be no ballot box to vent their anger. Only the streets. (Revolt line: ${revoltLine()}% approval.)`,
     voices: [['Councillor Vosk', 'Elections are a luxury for cities that are finished. Ours is not.'], ['Courier editor', 'A mayor who cancels one election will cancel them all.']],
     choices: [
-      { label: 'Declare emergency rule', fx: { integrity: -25, flag: 'emergencyPowers', dark: { authority: 20, suspicion: 30, suspend: true }, mod: { label: 'Elections suspended', months: -1, fac: { greens: -10, families: -6, workers: -5, business: 3 } } } },
-      { label: 'Keep the vote, widen police powers', fx: { integrity: -6, dark: { authority: 8, suspicion: 8 }, mod: { label: 'Wider police powers', months: -1, crime: -0.02, fac: { greens: -4, families: 1 } } } },
+      { label: 'Declare emergency rule', fx: { integrity: -25, flag: 'emergencyPowers', dark: { authority: 20, suspicion: 30, suspend: true }, mod: { label: 'Elections suspended', months: -1, fac: { greens: -10, families: -6 } } } },
       { label: 'Dissolve the emergency committee', fx: { integrity: 6, dark: { authority: -10, suspicion: -10 }, mod: { label: 'Hardliners sulk', months: 12, fac: { business: -3 } } } },
     ],
   },
@@ -273,8 +273,7 @@ DECISIONS.push(
     voices: [['Protest leader', 'Give us back our vote, or we will take back everything else.'], ['Militia captain', 'Say the word and the square is empty by morning.']],
     choices: [
       { label: 'Restore elections', fx: { integrity: 6, dark: { restore: true, authority: -15, suspicion: -20 }, mod: { label: 'Democracy restored', months: 8, decay: true, approval: 5 } } },
-      { label: 'Clear the square by force', fx: { integrity: -18, flag: 'massacre', dark: { authority: 10, suspicion: 15 }, mod: { label: 'Night of the square', months: 12, decay: true, approval: -8 } } },
-      { label: 'Promise reforms "next year"', fx: { money: -4000, mod: { label: 'Promised reforms', months: 6, decay: true, approval: 5 }, dark: { suspicion: 3 } } },
+      { label: 'Clear the square by force', fx: { integrity: -18, flag: 'massacre', dark: { authority: 10, suspicion: 15, calm: true }, mod: { label: 'Night of the square', months: 12, decay: true, approval: -8 } }, tags: [['Unrest crushed', 'pos']] },
     ],
   },
   {
@@ -283,8 +282,7 @@ DECISIONS.push(
     text: 'Three grey-suited inspectors from the States of the Frontier Republic step off the train. They want the city\'s books, its militia rolls and an hour alone with your council.',
     voices: [['Chief inspector', 'The Republic made you, mayor. It can unmake you.'], ['Your treasurer', 'Some of those ledgers should not be read by anyone.']],
     choices: [
-      { label: 'Open the books', fx: { integrity: 3, dark: { suspicion: -25, authority: -10 }, mod: { label: 'Inspectors in city hall', months: 6, upkeepMult: 1.1, fac: { business: -3 } } } },
-      { label: 'Bribe the inspectors', fx: { money: -5000, integrity: -10, dark: { suspicion: -15 }, scandal: { chance: 0.08, title: 'Inspectors talk', text: 'One inspector sold his story. The capital now knows you tried to buy the Republic.', fx: { approval: -5, dark: { suspicion: 30 } } } } },
+      { label: 'Open the books', fx: { integrity: 3, dark: { suspicion: -25, authority: -10 }, mod: { label: 'Inspectors in city hall', months: 6, upkeepMult: 1.1 } } },
       { label: 'Put them back on the train', fx: { dark: { authority: 10, suspicion: 25 }, fac: { workers: 3, families: -3 } } },
     ],
   },
@@ -294,9 +292,8 @@ DECISIONS.push(
     text: () => `A telegram from the capital: resign within the week, or be removed by force. The Republic's western army is already mustering. If you fight, your odds today are about ${pct(winChance('republic'))}.`,
     voices: [['The President', 'The frontier belongs to the Republic. So do its mayors.'], ['Militia captain', 'Say the word. We will hold the river.']],
     choices: [
-      { label: 'Resign quietly', fx: { dark: { ending: 'resigned' } }, tags: endTags('You walk away alive') },
-      { label: 'Beg for clemency', fx: { money: -8000, integrity: -5, dark: { suspicion: -50, authority: -100, restore: true }, mod: { label: 'Republic observer', months: -1, upkeep: 120, fac: { business: -3, workers: -2 } } }, tags: [['You keep your office', 'pos']] },
-      { label: 'Declare independence', fx: () => ({ dark: { secede: G.dark.cult.allied ? 'cult' : 'self' } }), tags: () => [['Independence', 'pos'], ['Six-month siege', 'neg'], [`${pct(winChance('republic'))} chance to win the war`, 'warn']] },
+      { label: 'Beg for clemency', fx: { money: -8000, dark: { suspicion: -50, authority: -100, restore: true }, mod: { label: 'Republic observer', months: -1, upkeep: 120 } }, tags: [['You keep your office', 'pos']] },
+      { label: 'Declare independence', fx: () => ({ dark: { authority: 10, secede: G.dark.cult.allied ? 'cult' : 'self' } }), tags: () => [['Independence', 'pos'], ['Six-month siege', 'neg'], [`${pct(winChance('republic'))} chance to win the war`, 'warn']] },
     ],
   },
   {
@@ -305,9 +302,8 @@ DECISIONS.push(
     text: () => `Militia captains and the big merchant houses meet you in secret. Why should ${esc(G.cityName)} send its taxes and its sons to a capital that never visits? They want you to declare a Free City. The Republic would answer with an army. Your odds today: about ${pct(winChance('republic'))}.`,
     voices: [['Merchant prince', 'Every tariff we pay the capital is a road we do not build.'], ['Old settler', 'The Republic gave us this land. Now you want to steal it from them?']],
     choices: [
-      { label: 'Declare a Free City', fx: () => ({ integrity: -6, dark: { secede: G.dark.cult.allied ? 'cult' : 'self' } }), tags: [['Independence', 'pos'], ['Six-month siege', 'neg']] },
-      { label: 'Use the threat to squeeze the capital', fx: { dark: { authority: 5 }, gamble: { odds: 0.5, good: { text: 'The capital blinked. It sends $8,000 "for frontier development" and asks you to stay loyal.', fx: { money: 8000 } }, bad: { good: false, text: 'The capital called your bluff and opened a file on you.', fx: { dark: { suspicion: 25 } } } } } },
-      { label: 'Arrest the plotters', fx: { integrity: 4, dark: { authority: -10, suspicion: -15 }, mod: { label: 'Plotters arrested', months: 12, decay: true, fac: { business: -5, workers: -3, families: 3 } } } },
+      { label: 'Declare a Free City', fx: () => ({ integrity: -6, dark: { authority: 10, secede: G.dark.cult.allied ? 'cult' : 'self' } }), tags: [['Independence', 'pos'], ['Six-month siege', 'neg']] },
+      { label: 'Arrest the plotters', fx: { integrity: 4, dark: { authority: -10, suspicion: -15 }, mod: { label: 'Plotters arrested', months: 12, decay: true, fac: { business: -5 } } } },
     ],
   },
   {
@@ -318,7 +314,6 @@ DECISIONS.push(
     choices: [
       { label: 'March on the capital', fx: { integrity: -15, dark: { roll: { vs: 'republic', mult: 0.85, winTitle: 'The capital falls', winText: 'Your militia and the western regiments entered the capital at dawn.', loseTitle: 'The coup collapses', loseText: 'The western regiments lost their nerve at the river. Your militia fought alone.', win: { dark: { ending: 'coup' } }, lose: { dark: { ending: 'crushed' } } } } }, tags: () => rollTags('republic', 0.85, 'the city is destroyed') },
       { label: 'Betray the generals to the capital', fx: { money: 6000, integrity: -6, dark: { suspicion: -40, authority: -10 }, mod: { label: 'Militia distrusts you', months: 12, decay: true, fac: { workers: -4 } } } },
-      { label: 'Send them away quietly', fx: { integrity: 2, dark: { suspicion: 5 }, mod: { label: 'Generals hold a grudge', months: 12, fac: { business: -2 } } } },
     ],
   },
   // ===== Siege =====
@@ -329,8 +324,7 @@ DECISIONS.push(
     voices: [['Militia captain', 'Give me every able body and I will hold the river.'], ['Quartermaster', 'We can ration, or we can find a way round them.']],
     choices: [
       { label: 'Conscript every able adult', fx: { integrity: -8, dark: { conscript: true }, mod: { label: 'Conscription', months: 6, workforce: -0.12, fac: { workers: -8, families: -6, business: 2 } } } },
-      { label: 'Ration food and medicine', fx: { flag: 'rationing', mod: { label: 'Rationing', months: 4, disease: 0.02, approval: -4 } }, tags: [['Food imports at normal prices', 'pos']] },
-      { label: 'Smuggle supplies through the marsh', fx: { money: -5000, gamble: { odds: 0.6, good: { text: 'The smugglers got through. Shops are full again.', fx: { mod: { label: 'Marsh smuggling', months: 4, comMult: 1.2, approval: 3 } } }, bad: { good: false, text: 'The convoy was ambushed. Supplies and money lost.', fx: { approval: -4 } } } } },
+      { label: 'Ration food and medicine', fx: { flag: 'rationing', mod: { label: 'Rationing', months: 4, disease: 0.02, crime: -0.02, approval: -4 } }, tags: [['Food at normal prices', 'pos']] },
     ],
   },
   {
@@ -340,8 +334,7 @@ DECISIONS.push(
     voices: [['The envoy', 'Nobody needs to die for one mayor\'s pride.'], ['Militia captain', 'They would not be talking if they were sure of winning.']],
     choices: [
       { label: 'Open the gates', fx: { dark: { ending: 'surrendered' } }, tags: endTags('The city is spared') },
-      { label: 'Refuse and fortify', fx: { money: -6000, dark: { fort: 20 }, mod: { label: 'Fortifying', months: 2, fac: { workers: -2 } } }, tags: [['+20 defence', 'pos']] },
-      { label: 'Hang the envoy', fx: { integrity: -20, dark: { authority: 15, repMult: 1.15 }, fac: { workers: 5, families: -6, greens: -4 } }, tags: [['The Republic sends a bigger army', 'neg']] },
+      { label: 'Refuse and fortify', fx: { money: -6000, dark: { fort: 20 }, mod: { label: 'Fortifying', months: 2, fac: { workers: -2, families: 3 } } } },
     ],
   },
   {
@@ -352,7 +345,6 @@ DECISIONS.push(
     choices: [
       { label: 'Stand and fight', fx: () => ({ dark: { roll: { vs: 'republic', mult: 1, winTitle: 'The Republic is beaten', winText: 'The Republic\'s columns broke on your barricades and fell back across the river.', loseTitle: 'The lines break', loseText: 'The barricades fell by noon.', win: { chain: { id: G.dark.ally === 'cult' ? 'cult_triumph' : 'free_city_choice', in: 1 }, mod: { label: 'Victory!', months: 8, decay: true, approval: 10 } }, lose: { dark: { ending: 'crushed' } } } } }), tags: () => rollTags('republic', 1, 'the city is destroyed') },
       { label: 'Flee with the treasury', fx: { dark: { ending: 'fled' } }, tags: endTags('You escape, rich') },
-      { label: 'Surrender at the last hour', fx: { dark: { ending: 'surrendered' } }, tags: endTags('The city is spared') },
     ],
   },
   {
@@ -382,9 +374,8 @@ DECISIONS.push(
     text: 'Forty pilgrims in white robes walk in from the eastern hills, each carrying a small lantern. Their leader, Elias Morrow, called the Lamplighter by his flock, asks for land to build a chapel. In return his people will work, pray and "carry your name like a flame" from house to house.',
     voices: [['Elias Morrow', 'We ask only for a little ground, mayor, and we will give the city its heart back.'], ['Town doctor', 'Three of my patients went to one of his sermons. They came back... calm. Too calm.']],
     choices: [
-      { label: 'Welcome them freely', fx: { spawnPop: 40, dark: { cult: 'free' }, fac: { families: -3 } }, tags: [['Sermons praise you', 'pos'], ['The Covenant spreads fast', 'warn']] },
-      { label: 'Let them stay, under watch', fx: { spawnPop: 40, dark: { cult: 'watched' }, mod: { label: 'Watching the Covenant', months: -1, upkeep: 80 } }, tags: [['Sermons praise you', 'pos'], ['The Covenant spreads slowly', 'warn']] },
-      { label: 'Turn them away', fx: { integrity: -3, dark: { refuseCult: true }, mod: { label: 'Pilgrims turned away', months: 12, fac: { greens: -3, families: -2, workers: 3 } } } },
+      { label: 'Welcome them', fx: { spawnPop: 40, dark: { cult: 'free' }, fac: { families: -3 } }, tags: [['Sermons praise you', 'pos'], ['The Covenant spreads fast', 'warn']] },
+      { label: 'Turn them away', fx: { integrity: -3, dark: { refuseCult: true }, mod: { label: 'Pilgrims turned away', months: 12, fac: { workers: 3, greens: -3 } } }, tags: [['No cult in the city', 'pos']] },
     ],
   },
   {
@@ -393,8 +384,7 @@ DECISIONS.push(
     text: 'Morrow asks for the old quarry land outside town to build a walled compound, "away from worldly noise". He offers to pay in gold. Nobody from outside would be allowed in.',
     voices: [['Elias Morrow', 'Even a flame needs a lantern to shelter it from the wind.'], ['Police chief', 'Walls keep people out. They also keep people in.']],
     choices: [
-      { label: 'Sell them the land', fx: { money: 2000, integrity: -3, dark: { compound: true, influence: 5 }, mod: { label: 'Covenant compound', months: -1, fac: { greens: -4 } } } },
-      { label: 'Only with open gates and inspections', fx: { dark: { influence: 2, hostility: 5 }, mod: { label: 'Compound inspections', months: -1, upkeep: 60, fac: { families: 2 } } } },
+      { label: 'Sell them the land', fx: { money: 2000, integrity: -3, dark: { compound: true, influence: 5, hostility: -10 }, mod: { label: 'Covenant compound', months: -1, fac: { greens: -4 } } } },
       { label: 'Refuse', fx: { integrity: 2, dark: { hostility: 15 }, fac: { workers: -2, families: 2 } } },
     ],
   },
@@ -404,9 +394,8 @@ DECISIONS.push(
     text: 'Three young people from the east quarter have not come home in a month. Their parents say they joined the Covenant and will not answer letters. Morrow says they are "safe, and finally happy".',
     voices: [['A mother', 'I just want to see my son. Just once.'], ['Elias Morrow', 'They are adults, mayor. They chose the light.']],
     choices: [
-      { label: 'Send investigators in', fx: { money: -2000, gamble: { odds: 0.5, good: { text: 'The missing were found in a cellar and brought home. The Covenant loses face.', fx: { fac: { families: 6 }, dark: { influence: -15, hostility: 15 } } }, bad: { good: false, text: 'Your investigators came back wearing pale robes.', fx: { dark: { influence: 8, hostility: 10 } } } } } },
-      { label: 'Take Morrow at his word', fx: { money: 1500, integrity: -8, flag: 'lanternFriend', dark: { influence: 6 }, mod: { label: 'Missing children ignored', months: 12, decay: true, fac: { families: -6 } } }, tags: [['A "gift" from the Covenant', 'pos']] },
-      { label: 'Close the chapel for a month', fx: { dark: { influence: -8, hostility: 20 }, fac: { families: 3, workers: -3 } } },
+      { label: 'Send investigators in', fx: { money: -2000, integrity: 3, gamble: { odds: 0.5, good: { text: 'The missing were found in a cellar and brought home. The Covenant loses face.', fx: { fac: { families: 6 }, dark: { influence: -15, hostility: 15 } } }, bad: { good: false, text: 'Your investigators came back wearing pale robes.', fx: { dark: { influence: 8, hostility: 10 } } } } } },
+      { label: 'Take Morrow at his word', fx: { money: 1500, integrity: -8, flag: 'lanternFriend', dark: { influence: 6 }, mod: { label: 'Missing children ignored', months: 12, decay: true, fac: { families: -6 } } }, tags: [['Sermons keep praising you', 'pos']] },
     ],
   },
   {
@@ -415,9 +404,8 @@ DECISIONS.push(
     text: 'Morrow offers to "bless" the city\'s water as a gift of peace. Your doctor tested the blessing: it is a strong sedative. People who drink it argue less, complain less and remember less.',
     voices: [['Elias Morrow', 'Imagine a city without anger, mayor. I can give you that.'], ['Town doctor', 'You would be drugging every child in the city.']],
     choices: [
-      { label: 'Allow the blessing', fx: { integrity: -25, flag: 'brainwashed', dark: { brainwash: true, influence: 10 }, mod: { label: 'Blessed water', months: -1, approval: 10, crime: -0.04, eduMult: 0.8, workforce: -0.03, fac: { greens: -6 } } } },
+      { label: 'Allow the blessing', fx: { integrity: -25, flag: 'brainwashed', dark: { brainwash: true, influence: 10 }, mod: { label: 'Blessed water', months: -1, approval: 10, crime: -0.04, eduMult: 0.8, workforce: -0.03 } } },
       { label: 'Refuse him publicly', fx: { integrity: 4, dark: { hostility: 20, influence: -5 }, mod: { label: 'Sermons turn sour', months: 12, decay: true, approval: -3 } } },
-      { label: 'Swap in plain water secretly', fx: { money: -3000, gamble: { odds: 0.6, good: { text: 'Nobody noticed. The faithful think the blessing worked, and you kept the city clean.', fx: { integrity: 2, dark: { influence: 3 } } }, bad: { good: false, text: 'Morrow knows what you did. He calls you a liar from the pulpit.', fx: { dark: { hostility: 30 } } } } } },
     ],
   },
   {
@@ -426,9 +414,8 @@ DECISIONS.push(
     text: () => `Morrow addresses the whole city from the chapel steps. "The Republic is the old dark. Break from it, and the Lantern will light the world." Half the city wears pale ribbons now. He is not asking. Odds if you break away with the faithful: ${pct(cultWarChance())}. Odds if you refuse and they rise: ${pct(winChance('cult'))}.`,
     voices: [['Elias Morrow', 'You were chosen, mayor. Do not make me choose someone else.'], ['Your chief of staff', 'Whatever you decide, decide it today.']],
     choices: [
-      { label: 'Break from the Republic with the faithful', fx: { integrity: -10, dark: { allyCult: true, secede: 'cult' } }, tags: () => [['The faithful fight for you', 'pos'], ['Six-month siege', 'neg'], [`${pct(cultWarChance())} chance to win the war`, 'warn']] },
-      { label: 'Lead the faithful straight on the capital', fx: { integrity: -10, dark: { allyCult: true, roll: { vs: 'republic', mult: 0.85, winTitle: 'The capital kneels', winText: 'The faithful flooded the capital singing.', loseTitle: 'The crusade fails', loseText: 'The Republic\'s cavalry met the faithful in the hills.', win: { dark: { ending: 'cult_world' } }, lose: { dark: { ending: 'crushed' } } } } }, tags: () => { const p = cultWarChance(0.85); return [[`${pct(p)} chance of victory`, 'pos'], [`${pct(1 - p)} chance: the city is destroyed`, 'neg']]; } },
-      { label: 'Refuse the prophet', fx: { integrity: 6, dark: { hostility: 40 }, chain: { id: 'lantern_uprising', in: 2 } } },
+      { label: 'Break from the Republic with the faithful', fx: { integrity: -10, dark: { allyCult: true, secede: 'cult' } }, tags: () => [['The faithful fight for you', 'pos'], ['Independence', 'pos'], ['Six-month siege', 'neg'], [`${pct(cultWarChance())} chance to win the war`, 'warn']] },
+      { label: 'Refuse the prophet', fx: { integrity: 6, dark: { hostility: 40 }, chain: { id: 'lantern_uprising', in: 2 } }, tags: [['The Republic stays your friend', 'pos'], ['The faithful will march', 'neg']] },
     ],
   },
   {
@@ -439,7 +426,6 @@ DECISIONS.push(
     choices: [
       { label: 'Order the militia to stop them', fx: { dark: { roll: { vs: 'cult', winTitle: 'The Lantern goes out', winText: 'The march broke at the bridge. Morrow was arrested on the chapel steps. Many people died.', loseTitle: 'The faithful take the town hall', loseText: 'Your officers dropped their weapons and joined the march.', win: { integrity: -15, dark: { cultDestroy: true }, mod: { label: 'Massacre at the bridge', months: 12, decay: true, approval: -8 } }, lose: { dark: { ending: 'cult_takeover' } } } } }, tags: () => rollTags('cult', 1, 'the cult takes the city') },
       { label: 'Give Morrow a seat on the council', fx: { integrity: -10, dark: { hostility: -30, influence: 10, allyCult: true }, chain: { id: 'lantern_ascension_2', in: 6 } }, tags: [['The march goes home', 'pos']] },
-      { label: 'Flee the city', fx: { dark: { ending: 'cult_takeover' } }, tags: endTags('You live') },
     ],
   },
   {
@@ -449,7 +435,6 @@ DECISIONS.push(
     voices: [['Councillor Morrow', 'The vote is a formality, mayor. Like all votes.'], ['A frightened councillor', 'If we vote no, will we go home tonight?']],
     choices: [
       { label: 'Second the motion', fx: { integrity: -10, dark: { secede: 'cult' } }, tags: [['The faithful fight for you', 'pos'], ['Six-month siege', 'neg']] },
-      { label: 'Hand Morrow the city and retire', fx: { dark: { ending: 'cult_takeover' } }, tags: endTags('A quiet room in the chapel') },
       { label: 'Raid the chapel tonight', fx: { dark: { roll: { vs: 'cult', winTitle: 'The Lantern goes out', winText: 'Morrow was taken in his sleep.', loseTitle: 'The faithful were waiting', loseText: 'Someone warned the chapel.', win: { integrity: -8, dark: { cultDestroy: true } }, lose: { dark: { ending: 'cult_takeover' } } } } }, tags: () => rollTags('cult', 1, 'the cult takes the city') },
     ],
   },
@@ -460,9 +445,8 @@ DECISIONS.push(
     text: 'Parents and preachers have collected two thousand signatures to ban strip clubs. The club owners point out they pay more tax than the bakery, the cobbler and the chapel combined.',
     voices: [['Decency League', 'Our children walk past those doors on the way to school.'], ['Club owner', 'Grown-ups spending their own money. Since when is that a crime?']],
     choices: [
-      { label: 'Ban strip clubs', fx: { dark: { closeClubs: 'stripclub', underworld: -10 }, fac: { families: 8, workers: -5, business: -5 } }, tags: [['All strip clubs close', 'neg']] },
-      { label: 'License and tax them heavily', fx: { dark: { underworld: -10 }, mod: { label: 'Vice licences', months: -1, income: 300, fac: { families: -3, business: -2 } } } },
-      { label: 'Ignore the petition', fx: { dark: { underworld: 5 }, mod: { label: 'Decency League snubbed', months: 12, fac: { families: -6, business: 3, workers: 2 } } } },
+      { label: 'Ban strip clubs', fx: { dark: { closeClubs: 'stripclub', underworld: -10 }, fac: { families: 8, business: -5 } } },
+      { label: 'Ignore the petition', fx: { dark: { underworld: 5 }, mod: { label: 'Decency League snubbed', months: 12, fac: { families: -6, business: 3, workers: 3 } } } },
     ],
   },
   {
@@ -472,8 +456,7 @@ DECISIONS.push(
     voices: [['Shopkeeper', 'Twenty dollars a week, mayor, or they burn me out.'], ['Velvet Syndicate courier', 'We could share, you know. A city this busy has room for partners.']],
     choices: [
       { label: 'Crack down hard', fx: { money: -3000, dark: { underworld: -25 }, mod: { label: 'Syndicate retaliation', months: 8, decay: true, crime: 0.03, fac: { business: 4, families: 3 } } } },
-      { label: 'Take a quiet cut', fx: { integrity: -12, flag: 'mobTies', dark: { underworld: 10 }, mod: { label: 'Syndicate kickbacks', months: -1, income: 500 } } },
-      { label: 'Close half the venues', fx: { dark: { closeClubs: 'half', underworld: -20 }, fac: { workers: -6, business: -4, families: 5 } }, tags: [['Half the venues close', 'neg']] },
+      { label: 'Take a quiet cut', fx: { integrity: -12, flag: 'mobTies', dark: { underworld: 10 }, mod: { label: 'Syndicate kickbacks', months: -1, income: 500, crime: -0.02 } } },
     ],
   },
   {
@@ -482,9 +465,8 @@ DECISIONS.push(
     text: 'Don Callisto Reyes of the Velvet Syndicate invites you to dinner. He offers quiet streets and a few thousand "reliable" votes. All he wants is for the police to look the other way.',
     voices: [['Don Reyes', 'Every city has a night mayor, my friend. Better we are friends.'], ['Police chief', 'If you shake his hand, I resign.']],
     choices: [
-      { label: 'Shake his hand', fx: { integrity: -18, flag: 'mobTies', flags: ['mobVotes'], dark: { underworld: 15 }, mod: { label: 'Syndicate peace', months: -1, crime: -0.03 }, scandal: { chance: 0.06, title: 'Dinner with the Don', text: 'A photographer caught you leaving Reyes\'s restaurant.', fx: { approval: -8 } } }, tags: [['+6 votes at elections', 'pos']] },
-      { label: 'Refuse him', fx: { integrity: 4, mod: { label: 'Syndicate war', months: 10, decay: true, crime: 0.04, fac: { business: -3 } } } },
-      { label: 'Set up a sting', fx: { money: -2500, gamble: { odds: 0.45, good: { text: 'Reyes was arrested with his ledgers. The Syndicate is broken.', fx: { integrity: 6, approval: 5, dark: { underworld: -40 } } }, bad: { good: false, text: 'The sting failed and your undercover officer was found in the river.', fx: { approval: -4, mod: { label: 'Failed sting', months: 12, crime: 0.05 } } } } } },
+      { label: 'Shake his hand', fx: { integrity: -18, flag: 'mobTies', flags: ['mobVotes'], dark: { underworld: 15 }, mod: { label: 'Syndicate peace', months: -1, crime: -0.03 }, scandal: { chance: 0.06, title: 'Dinner with the Don', text: 'A photographer caught you leaving Reyes\'s restaurant.', fx: { approval: -8 } } } },
+      { label: 'Refuse him', fx: { integrity: 4, mod: { label: 'Syndicate war', months: 10, decay: true, crime: 0.04, fac: { business: -3, families: 3 } } } },
     ],
   },
 );

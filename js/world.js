@@ -110,8 +110,8 @@ class World {
   gate() { return { x: this.rail ? STATION.x : 0, y: ENTRY.y }; }
   isStation(x, y) { return !!this.rail && x >= STATION.x && x < STATION.x + STATION.w && y >= STATION.y && y < STATION.y + STATION.h; }
 
-  footprintOK(type, x, y) {
-    const d = BUILD[type];
+  footprintOK(type, x, y, face) {
+    const d = faceDims(type, face | 0);
     let cost = 0;
     for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) {
       if (!this.inb(xx, yy)) return { ok: false, reason: 'Off the map' };
@@ -159,5 +159,16 @@ class World {
     for (let x = b.x; x < b.x + b.w; x++) { chk(x, b.y - 1); chk(x, b.y + b.h); }
     for (let y = b.y; y < b.y + b.h; y++) { chk(b.x - 1, y); chk(b.x + b.w, y); }
     return { any, conn };
+  }
+  // which side of a w×h block at (x,y) touches a road: the door goes there (south first, then east, west, north)
+  sideRoad(x, y, w, h, f, live) {
+    const cells = [];
+    if (f === 0 || f === 2) for (let xx = x; xx < x + w; xx++) cells.push([xx, f === 0 ? y + h : y - 1]);
+    else for (let yy = y; yy < y + h; yy++) cells.push([f === 1 ? x + w : x - 1, yy]);
+    return cells.some(([xx, yy]) => { if (!this.inb(xx, yy)) return false; const k = this.i(xx, yy); return live ? this.road[k] && this.conn[k] : this.road[k] || this.rw[k]; });
+  }
+  doorFace(x, y, w, h) {
+    for (const live of [true, false]) for (const f of FACE_ORDER) if (this.sideRoad(x, y, w, h, f, live)) return f;
+    return -1;
   }
 }

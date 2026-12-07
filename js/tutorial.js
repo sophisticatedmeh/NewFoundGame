@@ -14,7 +14,7 @@ const TUTORIAL = [
   { title: 'Clear the land', text: 'Pick <b>Bulldoze</b> and click a tree or a rock.', hi: ['#cats [data-tool="bulldoze"]'], done: () => G.tut.cleared },
   { title: 'Day and night', text: 'Pause with <b>Space</b>. Building at night costs more and wakes neighbours; by day it can jam traffic.', hi: ['#speed', '#clock'], next: 'Got it' },
   { title: 'Approval', text: 'How much people like you. Be above the marker on election day.', hi: ['#hud .chip.wide'], next: 'Got it' },
-  { title: 'Petitions', text: 'Citizens ask for things here. Deliver in time and they remember.', hi: ['#tabs [data-t="requests"]'], tab: 'requests', next: 'Got it' },
+  { title: 'Petitions', text: 'Your townsfolk ask for things on the <b>Town</b> tab and gossip on its notice board. Deliver in time and they remember. Meet them on the <b>Folk</b> tab.', hi: ['#tabs [data-t="requests"]'], tab: 'requests', next: 'Got it' },
   { title: 'Hard choices', text: 'Sometimes you must decide. Every option wins something and loses something.', next: 'Start governing' },
 ];
 

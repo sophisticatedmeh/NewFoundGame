@@ -12,7 +12,7 @@ function newGame(cityName) {
   G = {
     version: 1, seed, cityName, month: 0, day: 0, money: 20000, term: 1, termStart: 0, need: THRESHOLDS[0], monthsLeft: TERM_MONTHS,
     taxes: { res: 9, com: 9, ind: 9 }, funding: { health: 100, education: 100, safety: 100, leisure: 100 },
-    approval: 58, fap: { workers: 58, families: 58, business: 58, greens: 58 }, integrity: 60, modifiers: [], flags: {}, petitions: [], petCool: {}, decided: {}, nextDecision: 5,
+    approval: 58, fap: { workers: 58, families: 58, business: 58, greens: 58 }, integrity: 60, modifiers: [], flags: {}, petitions: [], petCool: {}, decided: {}, nextDecision: FIRST_DECISION,
     pending: [], scandals: [], loans: [], buildings: [], nextId: 1, history: [], log: [], negMonths: 0,
     campaign: null, opponent: null, peakPop: 0, camp: 0, ledger: { income: [], expense: [], net: 0 }, gameOver: null, upgradedOnce: false, elections: [],
     dark: newDark(), works: [], cw: { traffic: 0, noise: 0 },
@@ -20,6 +20,7 @@ function newGame(cityName) {
   addMod({ label: 'Honeymoon period', approval: 8, months: 8, decay: true });
   placeBuilding('townhall', HALL.x, HALL.y, true);
   recompute();
+  ensureFolk();
   checkPetitions(true);
 }
 
@@ -44,28 +45,50 @@ function swingFactions(all, fac) {
 
 // ---- building ----
 function rebuildMap() { BMAP = new Map(G.buildings.map(b => [b.id, b])); }
-function placeBuilding(type, x, y, instant) {
-  const d = BUILD[type];
+function placeBuilding(type, x, y, instant, face) {
+  const d0 = BUILD[type];
+  // nothing said about facing: square buildings turn their door to the nearest road
+  if (face == null) face = ROTATES.has(type) && d0.w === d0.h ? Math.max(0, world.doorFace(x, y, d0.w, d0.h)) : 0;
+  if (!ROTATES.has(type)) face = 0;
+  const d = Object.assign({}, d0, faceDims(type, face));
   if (type === 'road') {
     const k = world.i(x, y); world.road[k] = 1; world.obj[k] = 0; dirty = true; tileChanged(x, y); return null;
   }
-  const b = { id: G.nextId++, type, x, y, w: d.w, h: d.h, res: 0, level: 1, variant: rndi(0, 99), prog: (instant || !d.days) ? 1 : 0, burn: 0, conn: false, active: false, built: G.month };
+  const b = { id: G.nextId++, type, x, y, w: d.w, h: d.h, res: 0, level: 1, variant: rndi(0, 99), prog: (instant || !d.days) ? 1 : 0, waiting: false, burn: 0, conn: false, active: false, built: G.month, face };
   G.buildings.push(b);
   for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) { const k = world.i(xx, yy); world.bid[k] = b.id; world.obj[k] = 0; }
   rebuildMap(); dirty = true;
   return b;
+}
+// Turn a building a quarter at a time. Long buildings swap length and depth, so they only turn where the new outline fits.
+function turnBuilding(b, dir = 1) {
+  if (!ROTATES.has(b.type)) return { ok: false, reason: 'This building looks the same from every side' };
+  const free = () => { for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) world.bid[world.i(xx, yy)] = -1; };
+  const take = () => { for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) world.bid[world.i(xx, yy)] = b.id; };
+  let why = null;
+  for (let step = 1; step < 4; step++) {
+    const face = (((b.face | 0) + dir * step) % 4 + 4) % 4, dm = faceDims(b.type, face);
+    if (dm.w !== b.w) {
+      free();
+      const f = world.footprintOK(b.type, b.x, b.y, face), zb = f.ok ? zoningBlock(b.type, b.x, b.y, face) : null;
+      if (!f.ok || zb) { take(); why = why || (zb || f.reason); continue; }
+      b.w = dm.w; b.h = dm.h;
+    }
+    b.face = face; take(); dirty = true; return { ok: true, face };
+  }
+  return { ok: false, reason: why || 'No room to turn here' };
 }
 function removeBuilding(b) {
   for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) world.bid[world.i(xx, yy)] = -1;
   G.buildings = G.buildings.filter(o => o !== b);
   rebuildMap(); dirty = true;
 }
-function tryBuild(type, x, y, silent) {
+function tryBuild(type, x, y, silent, face) {
   const d = BUILD[type];
   if (!unlocked(type).ok) return false;
-  const f = world.footprintOK(type, x, y);
+  const f = world.footprintOK(type, x, y, face);
   if (!f.ok) { if (!silent && !f.skip) notify(f.reason, 'bad'); return false; }
-  const zb = zoningBlock(type, x, y);
+  const zb = zoningBlock(type, x, y, face);
   if (zb) { if (!silent) notify(zb, 'bad'); return false; }
   const { cost } = crewCost(type, x, y, f);
   if (G.money < cost) { if (!silent) notify(`Not enough money (${fmtMoney(cost)} needed)`, 'bad'); return false; }
@@ -73,11 +96,11 @@ function tryBuild(type, x, y, silent) {
   if (type === 'road') {
     // roads are laid by a crew over a few days and only link up once finished
     const k = world.i(x, y), water = world.ter[k] === TER.WATER;
-    G.works.push({ x, y, prog: 0, shift: shiftNow(), days: water ? BRIDGE_DAYS : ROAD_DAYS });
+    G.works.push({ x, y, prog: 0, shift: shiftNow(), sec: water ? BRIDGE_SEC : ROAD_SEC });
     world.rw[k] = 1; world.obj[k] = 0; dirty = true;
     return true;
   }
-  const nb = placeBuilding(type, x, y); if (nb && nb.prog < 1) nb.shift = shiftNow();
+  const nb = placeBuilding(type, x, y, false, face); if (nb && nb.prog < 1) nb.shift = shiftNow();
   if (type !== 'road') sfx('build');
   if (type === 'barracks') { applyDark({ authority: 4, suspicion: 8 }); notify('The Republic takes note of your new militia barracks.', 'info'); }
   return true;
@@ -210,14 +233,15 @@ function recompute() {
   const comMult = modMul('comMult') * comTaxDrag * (1 - Math.min(0.15, (G.cw ? G.cw.traffic : 0) * 0.012)), indMult = modMul('indMult') * indTaxDrag;
   const uw = G.dark.underworld;
   const comMultU = comMult * (1 - uw * 0.002);
-  let food = 0, goods = 0, shopCap = 0, officeRev = 0, night = 0, bars = 0, clubs = 0;
+  let food = 0, goods = 0, shopCap = 0, officeRev = 0, night = 0, bars = 0, clubs = 0, tourism = 0;
   for (const b of G.buildings) {
     if (!b.active) continue; const d = BUILD[b.type];
     if (d.food) food += d.food * prod * (G.bumper ? 1.5 : 1) * modMul('foodMult');
     if (d.goods) goods += d.goods * prod * indMult;
     if (d.shop) shopCap += d.shop * prod * comMultU;
     if (d.office) officeRev += d.office * prod * comMultU;
-    if (d.night) { night += d.night * prod * comMultU; if (b.type === 'bar') bars++; else clubs++; }
+    if (d.night) { night += d.night * prod * comMultU; if (b.type === 'bar') bars++; else if (b.type === 'stripclub') clubs++; }
+    if (d.tourism) tourism += d.tourism * prod * comMultU;
   }
   s.bars = bars; s.clubs = clubs; s.night = Math.min(night, pop * 9);
   s.vice = (bars + 3 * clubs) / Math.max(1, pop / 150);
@@ -233,14 +257,18 @@ function recompute() {
   const overcrowd = pop > 0 ? G.camp / pop : 0;
   s.illness = clamp(0.01 + s.pollution * 0.015 + (1 - s.sr) * 0.07 + modSum('disease') + overcrowd * 0.08, 0, 0.6) * (1 - 0.75 * s.score.health);
   s.crime = clamp(0.015 + s.unemp * 0.25 + pop / 8000 + modSum('crime') + overcrowd * 0.08 + uw * 0.0015 + s.vice * 0.004, 0, 1) * (1 - 0.8 * s.score.safety);
-  s.expected = 30 + 9 * G.month;
+  // what people expect: about 170 citizens after the first hour, slowing as the town matures
+  s.expected = 20 + 150 * Math.pow(Math.max(0, nowM()), 0.75);
 
   // finances (projected for this month)
   const inc = [], exp = [];
-  inc.push(['Residential tax', s.employed * s.wage * G.taxes.res / 100]);
+  // wealthy households (manors) pay a multiple of the home tax
+  const wealth = housed > 0 ? houses.reduce((a, h) => a + h.res * (BUILD[h.type].wealth || 1), 0) / housed : 1;
+  inc.push(['Residential tax', s.employed * s.wage * G.taxes.res / 100 * wealth]);
   inc.push(['Commercial tax', (s.captured * 0.45 + officeRev) * G.taxes.com / 100]);
   inc.push(['Industrial tax', (goods * 24 + food * 12) * G.taxes.ind / 100]);
   if (s.night > 0) inc.push(['Nightlife takings', s.night * G.taxes.com / 100 * 1.4]);
+  if (tourism > 0) inc.push(['Visitors', tourism * G.taxes.com / 100 * 1.5]);
   const subsidy = G.dark.seceded ? 0 : G.term === 1 ? 1100 : G.term === 2 ? 500 : 0;
   if (subsidy) inc.push(['Ministry settlement grant', subsidy]);
   const foodSurplus = Math.max(0, food - foodNeed);
@@ -260,6 +288,8 @@ function recompute() {
   const deal = modSum('income'); if (deal > 0) inc.push(['Deals & tourism', deal]); else if (deal < 0) exp.push(['Lost revenue & penalties', -deal]);
   s.importPrice = G.dark.siege > 0 && !G.flags.rationing ? 45 : 15;
   if (s.foodDeficit > 0) exp.push([G.dark.siege > 0 ? 'Food smuggled past the blockade' : 'Food imports', (foodNeed - food) * s.importPrice]);
+  // a month is a real hour now, so every running cost and earning is ECON_K times what it was in the 25-second months
+  for (const r of inc) r[1] *= ECON_K; for (const r of exp) r[1] *= ECON_K;
   const loanPay = G.loans.reduce((a, l) => a + l.pay, 0); if (loanPay) exp.push(['Loan repayments', loanPay]);
   s.income = inc; s.expense = exp;
   s.net = inc.reduce((a, r) => a + r[1], 0) - exp.reduce((a, r) => a + r[1], 0);
@@ -284,7 +314,7 @@ function recompute() {
   f('bizTax', 'Business tax', -((G.taxes.com + G.taxes.ind) / 2 - 9) * 0.5, `shops ${G.taxes.com}% · industry ${G.taxes.ind}%`);
   if (pop >= 10) f('pollution', 'Pollution at home', -s.pollution * 5, s.pollution < 0.2 ? 'clean air' : 'smoky air');
   if (pop >= 10) f('disease', 'Disease', -s.illness * 70, `${(s.illness * 100).toFixed(1)}% ill`);
-  if (G.month >= 6) f('growth', 'Growth vs expectations', clamp((pop / s.expected - 1) * 12, -10, 4), `${pop} of ${Math.round(s.expected)} expected`);
+  if (nowM() >= 0.5) f('growth', 'Growth vs expectations', clamp((pop / s.expected - 1) * 12, -10, 4), `${pop} of ${Math.round(s.expected)} expected`);
   if (G.camp > 0) f('camp', 'Homeless camp', -Math.min(8, G.camp / Math.max(1, pop) * 30), `${G.camp} without homes`);
   if (G.money < 0) f('debt', 'City in debt', -6, '');
   const cw = G.cw || { traffic: 0, noise: 0 };
@@ -323,6 +353,7 @@ function recompute() {
   S = s;
   G.monthsLeft = G.termStart + TERM_MONTHS - G.month;
 }
+const ECON_K = 10;
 const TRUST_K = 0.2; // each point of hidden integrity moves the approval target this much
 const trustDelta = d => Math.max(1, Math.round(Math.abs(d) * TRUST_K));
 function integrityLabel(v) { return v < 20 ? 'Corrupt' : v < 40 ? 'Ruthless' : v < 60 ? 'Pragmatic' : v < 80 ? 'Principled' : 'Saintly'; }
@@ -331,28 +362,69 @@ function integrityLabel(v) { return v < 20 ? 'Corrupt' : v < 40 ? 'Ruthless' : v
 function dayTick() {
   G.day++;
   for (const b of G.buildings) {
-    if (b.prog < 1) {
-      b.prog = Math.min(1, b.prog + buildProgress(b));
-      if (b.prog >= 1) { dirty = true; sfx('done'); }
-    }
     if (b.burn > 0) {
       const k = world.i(b.x + (b.w >> 1), b.y + (b.h >> 1));
-      if (world.cover.fire[k]) { b.burn = 0; notify(`Firefighters saved the ${BUILD[b.type].name}.`, 'good'); dirty = true; continue; }
+      if (world.cover.fire[k]) { b.burn = 0; notify(`Firefighters saved the ${BUILD[b.type].name}.`, 'good'); folkFire(b, 'saved'); dirty = true; continue; }
       b.burn--;
       if (b.burn <= 0) destroyByFire(b);
     }
   }
   crewDay();
-  if (G.day % 10 === 0) { migrate(); dirty = true; }
+  dailyTick();
   if (G.day >= DAYS_PER_MONTH) { G.day = 0; monthTick(); }
+  else if (playing) saveGame(); // months are long now: keep the save fresh every game day (2 real minutes at 1x)
 }
 function destroyByFire(b) {
   notify(`The ${BUILD[b.type].name} burned down! ${b.res ? b.res + ' people lost their homes.' : ''}`, 'bad');
+  folkFire(b, 'lost');
   if (b.res) G.camp += Math.round(b.res * 0.5);
   b.type = 'rubble'; b.res = 0; b.prog = 1; b.burn = 0; b.level = 1;
   addMod({ label: 'Fire tragedy', approval: -3, months: 6, decay: true });
   dirty = true;
 }
+// A month lasts a real hour, so the city lives day to day: each game day (2 real minutes at 1x)
+// pays a 30th of the month's budget, brings settlers off the train, and moves opinion a little.
+// tell the mayor when a growing town opens up a new building
+function announceUnlocks() {
+  const first = !G.unlockSeen; if (first) G.unlockSeen = {};
+  const fresh = [];
+  for (const t in BUILD) { const u = BUILD[t].unlock; if (!u || !u.pop || G.unlockSeen[t] || G.peakPop < u.pop) continue; G.unlockSeen[t] = 1; if (!first) fresh.push(t); }
+  if (fresh.length) { notify(`New to build: ${fresh.map(t => `${BUILD[t].name} (${CATS.find(c => c.id === BUILD[t].cat).name})`).join(', ')}`, 'good'); UI.renderItems(); }
+}
+function dailyTick() {
+  migrate(); dirty = true;
+  recompute();
+  const share = 1 / DAYS_PER_MONTH;
+  G.money += S.net * share;
+  const k = 1 - Math.pow(1 - MONTHLY_DRIFT, share);
+  for (const fa of FACTIONS) G.fap[fa.id] = clamp(G.fap[fa.id] + (S.ftarget[fa.id] - G.fap[fa.id]) * k, 0, 100);
+  syncApproval();
+  G.peakPop = Math.max(G.peakPop, S.pop);
+  announceUnlocks();
+  folkDaily();
+  checkPetitions(false);
+  // a council decision every half hour or so, never on top of an election
+  const electionNear = !ruledByForce() && (G.monthsLeft <= 3 || G.campaign);
+  if (!G.gameOver && !UI.modalOpen && nowM() >= G.nextDecision && !electionNear) {
+    const d = pickDecision();
+    if (d) UI.queueDecision(d); else G.nextDecision = nowM() + 0.2;
+  }
+  // full, well-served cottages grow into townhouses
+  for (const h of S.houses) {
+    if (h.type === 'house' && h.level === 1 && h.res >= h.cap && h.cov) {
+      const n = SERVICES.filter(sv => h.cov[sv]).length;
+      if (n >= 3 && h.pol < 0.6 && G.approval > 50 && Math.random() < 0.025) {
+        h.level = 2; dirty = true;
+        if (!G.upgradedOnce) { G.upgradedOnce = true; notify('A cottage grew into a townhouse. Well-served streets attract more families.', 'good'); }
+      }
+    }
+  }
+}
+const FIRST_DECISION = 0.35;  // months (21 real minutes at 1x) before the council's first big question
+const DECISION_GAP = [0.4, 0.65]; // months between decisions (24–39 minutes)
+const PET_PACE = 0.15;        // petition deadlines and cooldowns, in months, are this share of their listed months
+const MONTHLY_DRIFT = 0.3; // share of the gap between today's approval and its target closed over a month
+const SETTLE_RATE = 0.45;  // share of free homes filled per day by an eager city
 function migrate() {
   recompute();
   const houses = S.houses.filter(h => h.active);
@@ -361,17 +433,17 @@ function migrate() {
   const space = () => houses.filter(h => h.res < h.cap);
   // camp residents move into free homes first
   while (G.camp > 0) { const sp = space(); if (!sp.length) break; const h = pick(sp); const n = Math.min(G.camp, h.cap - h.res); h.res += n; G.camp -= n; }
-  if (G.camp > 0) G.camp = Math.max(0, G.camp - Math.ceil(G.camp * 0.04));
+  if (G.camp > 0) G.camp = Math.max(0, G.camp - Math.ceil(G.camp * 0.015));
   // disconnected homes empty out
   for (const b of G.buildings) if (BUILD[b.type].cap && !b.active && b.res > 0) { const n = Math.ceil(b.res * 0.3); b.res -= n; }
   const free = S.housingCap - houses.reduce((a, h) => a + h.res, 0);
   if (attract > 0 && free > 0) {
-    let n = Math.min(free, Math.ceil(free * 0.2 * Math.min(1.5, attract) * util) + 1);
+    let n = Math.min(free, Math.ceil(free * SETTLE_RATE * Math.min(1.5, attract) * util) + 1);
     while (n > 0) { const sp = space(); if (!sp.length) break; const h = pick(sp); const k = Math.min(n, h.cap - h.res, rndi(1, 4)); h.res += k; n -= k; }
   }
   if (G.approval < 30 || S.unemp > 0.22) {
     const occ = houses.filter(h => h.res > 0);
-    let n = Math.ceil(occ.reduce((a, h) => a + h.res, 0) * (G.approval < 20 ? 0.06 : 0.03));
+    let n = Math.ceil(occ.reduce((a, h) => a + h.res, 0) * (G.approval < 20 ? 0.02 : 0.01));
     while (n > 0 && occ.length) { const h = pick(occ); if (h.res > 0) { h.res--; n--; } else occ.splice(occ.indexOf(h), 1); }
   }
 }
@@ -379,41 +451,26 @@ function monthTick() {
   G.month++;
   recompute();
   // money
-  G.ledger = { income: S.income, expense: S.expense, net: S.net };
-  G.money += S.net;
+  G.ledger = { income: S.income, expense: S.expense, net: S.net }; // money itself arrives day by day
   for (const l of G.loans) l.left--;
   G.loans = G.loans.filter(l => l.left > 0);
   G.bumper = false;
   // modifiers
   for (const m of G.modifiers) if (m.months > 0) m.months--;
   G.modifiers = G.modifiers.filter(m => m.months !== 0);
-  // houses upgrade
-  for (const h of S.houses) {
-    if (h.type === 'house' && h.level === 1 && h.res >= h.cap && h.cov) {
-      const n = SERVICES.filter(sv => h.cov[sv]).length;
-      if (n >= 3 && h.pol < 0.6 && G.approval > 50 && Math.random() < 0.18) {
-        h.level = 2;
-        if (!G.upgradedOnce) { G.upgradedOnce = true; notify('A cottage grew into a townhouse. Well-served streets attract more families.', 'good'); }
-      }
-    }
-  }
   // fires
   for (const b of G.buildings) {
     if (!b.active || b.type === 'townhall' || b.burn > 0) continue;
     const k = world.i(b.x + (b.w >> 1), b.y + (b.h >> 1));
     if (!world.cover.fire[k] && Math.random() < 0.003 * (1 + 0.2 * G.term)) {
       b.burn = 20; dirty = true;
-      notify(`Fire! The ${BUILD[b.type].name} is burning. Build a fire station nearby to save it.`, 'bad'); sfx('alarm');
+      notify(`Fire! The ${BUILD[b.type].name} is burning. Build a fire station nearby to save it.`, 'bad'); sfx('alarm'); folkFire(b, 'start');
     }
   }
   recompute();
-  // approval drift toward target
-  for (const fa of FACTIONS) G.fap[fa.id] = clamp(G.fap[fa.id] + (S.ftarget[fa.id] - G.fap[fa.id]) * 0.3, 0, 100);
-  syncApproval();
   G.peakPop = Math.max(G.peakPop, S.pop);
   G.history.push({ m: G.month, pop: S.pop, ap: Math.round(G.approval), money: Math.round(G.money) });
   if (G.history.length > 160) G.history.shift();
-  checkPetitions(false);
   darkMonthly(); if (G.gameOver) return;
   // bankruptcy
   if (G.money < 0) {
@@ -439,10 +496,6 @@ function monthTick() {
   if (!ruledByForce() && G.monthsLeft === 3 && !G.campaign) UI.queueCampaign();
   else if (!ruledByForce() && G.monthsLeft <= 0) UI.queueElection();
   else if (fd) UI.queueDecision(fd);
-  else if (G.month >= G.nextDecision) {
-    const d = pickDecision();
-    if (d) UI.queueDecision(d); else G.nextDecision = G.month + 1;
-  }
   saveGame();
   UI.monthly();
 }
@@ -453,23 +506,26 @@ function checkPetitions(initial) {
       G.petitions.splice(G.petitions.indexOf(p), 1);
       addMod({ label: `You listened: ${def.task.toLowerCase()}`, approval: 6, months: 12, decay: true });
       G.integrity = clamp(G.integrity + 1, 0, 100);
-      G.petCool[p.key] = G.month + 4;
+      G.petCool[p.key] = nowM() + 4 * PET_PACE;
       notify(`${p.name} thanks you! "${def.task}" done. Favour is up.`, 'good'); sfx('good');
-    } else if (G.month >= p.deadline) {
+      folkPromise(p, true, def);
+    } else if (nowM() >= p.deadline) {
       G.petitions.splice(G.petitions.indexOf(p), 1);
       addMod({ label: `Ignored: ${def.task.toLowerCase()}`, approval: -6, months: 12, decay: true });
-      G.petCool[p.key] = G.month + 6;
-      notify(`You ignored a petition: "${def.task}". Favour is down.`, 'bad');
+      G.petCool[p.key] = nowM() + 6 * PET_PACE;
+      notify(`You ignored ${p.name}'s petition: "${def.task}". Favour is down.`, 'bad');
+      folkPromise(p, false, def);
     }
   }
   if (G.petitions.length >= 3) return;
-  if (!initial && G.month > 2 && Math.random() < 0.35) return;
-  const cand = PETITIONS.filter(d => !G.petitions.some(p => p.key === d.key) && (G.petCool[d.key] || 0) <= G.month && d.cond(S));
+  if (!initial && Math.random() < 0.8) return; // checked daily: a new petition every ten minutes or so
+  const cand = PETITIONS.filter(d => !G.petitions.some(p => p.key === d.key) && (G.petCool[d.key] || 0) <= nowM() && d.cond(S));
   if (!cand.length) return;
   const def = cand[0];
-  const homes = G.buildings.filter(b => b.type === 'house' && b.res > 0);
-  const anchor = homes.length ? pick(homes) : G.buildings.find(b => b.type === 'townhall');
-  G.petitions.push({ key: def.key, since: G.nextId, deadline: G.month + def.months, created: G.month, name: randName(), anchor: anchor.id });
+  const homes = G.buildings.filter(b => BUILD[b.type].cap && b.res > 0);
+  const who = folkForPetition(def.key);
+  const anchor = (who && G.buildings.find(b => b.id === who.home)) || (homes.length ? pick(homes) : G.buildings.find(b => b.type === 'townhall'));
+  G.petitions.push({ key: def.key, since: G.nextId, deadline: nowM() + def.months * PET_PACE, created: nowM(), name: who ? who.name : randName(), folk: who ? who.id : null, anchor: anchor.id });
   if (!initial) { notify(`New petition from ${G.petitions[G.petitions.length - 1].name}: ${def.task}.`, 'info'); sfx('note'); }
 }
 function pickDecision() {
@@ -577,7 +633,7 @@ function afterElection(res) {
   delete G.flags.rigged; G.campaign = null; G.opponent = null;
   G.decided.rig = undefined; delete G.decided.rig;
   addMod({ label: 'Re-election bounce', approval: 5, months: 6, decay: true });
-  G.nextDecision = G.month + 2;
+  G.nextDecision = nowM() + DECISION_GAP[0];
   notify(`Term ${G.term} begins. The Ministry sends ${fmtMoney(grant)}. Next target: ${G.need}%.`, 'good');
   recompute(); saveGame();
 }
@@ -611,7 +667,7 @@ function loadGame() {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY));
     G = data.G;
     if (!G.fap) G.fap = { workers: G.approval, families: G.approval, business: G.approval, greens: G.approval };
-    ensureDark(); ensureTime();
+    ensureDark(); ensureTime(); ensureFolk();
     world = new World(data.world.seed);
     world.ter.set(data.world.ter); world.obj.set(data.world.obj); world.road.set(data.world.road); world.pal.set(data.world.pal); world.depth.set(data.world.depth);
     world.forestCore = data.world.forestCore;
@@ -619,6 +675,10 @@ function loadGame() {
     world.findBorders();
     for (const b of G.buildings) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) world.bid[world.i(x, y)] = b.id;
     rebuildMap(); rebuildWorks(); recompute();
+    // saves from before buildings could turn: square ones face their road, as new ones do
+    let turned = 0;
+    for (const b of G.buildings) if (b.face == null) { b.face = 0; if (ROTATES.has(b.type) && b.w === b.h) { b.face = Math.max(0, world.doorFace(b.x, b.y, b.w, b.h)); if (b.face) turned++; } }
+    if (turned) dirty = true;
     return true;
   } catch (e) { return false; }
 }

@@ -63,7 +63,15 @@ function tileChanged(x, y) { bakeTile(x, y); bakeTile(x + 1, y); bakeTile(x - 1,
 // ---- agents (walking citizens) ----
 function updateAgents(dt) {
   const want = Math.floor(Math.min(90, Math.floor((S.pop || 0) / 4)) * crowdAt(hourNow()));
-  if (R.agents.length < want && Math.random() < 0.2) {
+  if (R.agents.length < want && Math.random() < 0.2 && G.folk && Math.random() < 0.3) {
+    const w = folkWalker();
+    if (w) {
+      const { f, tile: [x, y] } = w, spr = folkSprite(f);
+      const a = { x: x * T + 8, y: y * T + 8, tx: x, ty: y, px: -1, py: -1, spr, robe: false, off: rnd(-3, 3), sp: f.old ? rnd(8, 12) : rnd(13, 18), ph: rnd(0, 6), dir: 'front',
+        name: f.name, faction: f.faction, years: f.years, folk: f.id, emote: 0, emoteT: rnd(3, 9), id: Math.random() };
+      a.goal = pickGoal(a); a.goalT = 0; R.agents.push(a);
+    }
+  } else if (R.agents.length < want && Math.random() < 0.2) {
     const roads = [];
     for (let i = 0; i < 40; i++) { const k = rndi(0, world.road.length - 1); if (world.road[k] && world.conn[k]) { roads.push(k); break; } }
     if (roads.length) {
@@ -72,9 +80,10 @@ function updateAgents(dt) {
       const spr = robe ? pick(SPRITES.cultist) : pick(SPRITES.cit), age = spr.look.age;
       R.agents.push({ x: x * T + 8, y: y * T + 8, tx: x, ty: y, px: -1, py: -1, spr, robe, off: rnd(-3, 3), sp: robe ? rnd(9, 13) : age === 'old' ? rnd(8, 12) : rnd(13, 20), ph: rnd(0, 6), dir: 'front',
         name: randName(), faction: age === 'kid' ? 'families' : pickFaction(), years: age === 'kid' ? rndi(6, 13) : age === 'old' ? rndi(64, 86) : rndi(18, 58), emote: 0, emoteT: rnd(4, 14), id: Math.random() });
+      const na = R.agents[R.agents.length - 1]; if (!robe && Math.random() < 0.65) { na.goal = pickGoal(na); na.goalT = 0; }
     }
   }
-  if (R.agents.length > want + 2) R.agents.pop();
+  if (R.agents.length > want + 2) { const i = R.agents.findIndex(a => !a.folk && UI.selCit !== a); R.agents.splice(i >= 0 ? i : R.agents.length - 1, 1); }
   for (let i = R.agents.length - 1; i >= 0; i--) {
     const a = R.agents[i];
     if (!world.road[world.i(a.tx, a.ty)] || (a.robe && !cultLive())) { if (UI.selCit === a) UI.selCit = null; R.agents.splice(i, 1); continue; }
@@ -85,8 +94,12 @@ function updateAgents(dt) {
         const m = a.robe ? 80 : G.fap[a.faction];
         a.emote = m >= 62 ? 'heart' : m < 38 ? 'grump' : 0;
         a.emoteShow = a.emote ? 2.2 : 0; a.emoteT = rnd(8, 22);
+        const talking = R.agents.filter(o => o.say).length;
+        if (!a.robe && talking < 4 && Math.random() < (a.folk ? 0.7 : 0.4)) { const line = sayLine(a); if (line) { a.say = { text: line, t: 3.4 }; a.emoteShow = 0; } }
       }
       if (a.emoteShow > 0) a.emoteShow -= dt;
+      if (a.say && (a.say.t -= dt) <= 0) a.say = null;
+      if (a.goal) a.goalT += dt;
     }
     const gx = a.tx * T + 8, gy = a.ty * T + 8, dx = gx - a.x, dy = gy - a.y, d = Math.hypot(dx, dy);
     const step = a.sp * dt;
@@ -96,7 +109,16 @@ function updateAgents(dt) {
       let next = opts.filter(([x, y]) => !(x === a.px && y === a.py));
       if (!next.length) next = opts;
       if (!next.length) { R.agents.splice(i, 1); continue; }
-      const n = pick(next); a.px = a.tx; a.py = a.ty; a.tx = n[0]; a.ty = n[1];
+      if (a.goal && a.tx === a.goal.x && a.ty === a.goal.y) {
+        // arrived: go inside, or find somewhere else to be
+        a.goal = null;
+        if (UI.selCit !== a && !(UI.selFolk && UI.selFolk.id === a.folk) && Math.random() < 0.6) { R.agents.splice(i, 1); continue; }
+        if (Math.random() < 0.5) { a.goal = pickGoal(a); a.goalT = 0; }
+      }
+      if (a.goal && a.goalT > 90) a.goal = null;
+      let n;
+      if (a.goal && Math.random() < 0.8) { const dist = ([x, y]) => Math.abs(x - a.goal.x) + Math.abs(y - a.goal.y); n = next.slice().sort((p, q) => dist(p) - dist(q))[0]; }
+      else n = pick(next); a.px = a.tx; a.py = a.ty; a.tx = n[0]; a.ty = n[1];
     } else { a.x += dx / d * step; a.y += dy / d * step; a.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'sideL' : 'side') : (dy < 0 ? 'back' : 'front'); }
   }
 }
@@ -116,11 +138,11 @@ function updateParticles(dt, simRunning) {
       continue;
     }
     if (!simRunning) continue;
-    if (b.prog < 1) { if ((!b.shift || b.shift === shiftNow()) && Math.random() < dt * 2) emit(b.x * T + rnd(2, b.w * T), (b.y + b.h) * T - 3, 'dust'); continue; }
+    if (b.prog < 1) { if (!b.waiting && b.type !== 'rubble' && Math.random() < dt * 2) emit(b.x * T + rnd(2, b.w * T), (b.y + b.h) * T - 3, 'dust'); continue; }
     if (!b.active) continue;
     const sp = spriteFor(b);
     if (sp.smoke) for (const [sx, sy] of sp.smoke) if (Math.random() < dt * 5) emit(b.x * T + sx, b.y * T - sp.up + sy, 'smoke');
-    if (b.type === 'house' && b.level === 1 && b.res > 0 && b.variant % 3 !== 2 && Math.random() < dt * 0.6 * hearth(hourNow())) emit(b.x * T + 23, b.y * T - sp.up + 1, 'chim');
+    if (sp.chim && (b.type !== 'house' || (b.level === 1 && b.res > 0)) && Math.random() < dt * 0.6 * hearth(hourNow())) emit(b.x * T + sp.chim[0], b.y * T - sp.up + sp.chim[1], 'chim');
   }
   for (let i = R.particles.length - 1; i >= 0; i--) {
     const p = R.particles[i]; p.life += dt;
@@ -185,9 +207,10 @@ function draw(dt, simRunning) {
     else {
       const a = d.a, moving = simRunning, f = moving ? 1 + (Math.floor(R.time * 6 + a.ph) % 2) : 0;
       const ax = Math.round(a.x + a.off * (a.ty === a.py ? 0 : 1)), ay = Math.round(a.y + a.off * (a.tx === a.px ? 0 : 1));
-      if (UI.selCit === a) { ctx.fillStyle = 'rgba(255,243,176,0.85)'; ctx.fillRect(ax - 5, ay + 1, 10, 2); ctx.fillRect(ax - 4, ay, 8, 4); }
+      if (UI.selCit === a || (UI.selFolk && a.folk === UI.selFolk.id)) { ctx.fillStyle = 'rgba(255,243,176,0.85)'; ctx.fillRect(ax - 5, ay + 1, 10, 2); ctx.fillRect(ax - 4, ay, 8, 4); }
       else if (UI.hoverCit === a) { ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(ax - 4, ay + 1, 8, 2); }
       ctx.drawImage(a.spr[a.dir || 'front'][f], ax - 7, ay - 17);
+      if (a.folk) { ctx.fillStyle = '#2a1c12'; ctx.fillRect(ax - 2, ay - 22, 4, 3); ctx.fillRect(ax - 1, ay - 23, 2, 5); ctx.fillStyle = '#f2c94c'; ctx.fillRect(ax - 1, ay - 22, 2, 3); }
       a.sx = ax; a.sy = ay;
     }
   }
@@ -209,10 +232,16 @@ function draw(dt, simRunning) {
     const sp = spriteFor(b), cx = b.x * T + b.w * T / 2, top = b.y * T - sp.up - 4;
     if (b.prog < 1) {
       ctx.fillStyle = '#2a1c12'; ctx.fillRect(cx - 10, top + 2, 20, 4);
-      ctx.fillStyle = !b.shift || b.shift === shiftNow() ? '#f2c94c' : '#9aa3b0'; ctx.fillRect(cx - 9, top + 3, Math.max(1, Math.round(18 * b.prog)), 2);
+      ctx.fillStyle = b.waiting ? '#9aa3b0' : '#f2c94c'; ctx.fillRect(cx - 9, top + 3, Math.max(1, Math.round(18 * b.prog)), 2);
+      if (b.type !== 'rubble' && R.zoom >= 1.5) {
+        const label = b.waiting ? 'waiting' : fmtDur(buildLeft(b) / Math.max(1, UI.speed || 1));
+        ctx.font = '6px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillStyle = '#2a1c12'; ctx.fillText(label, cx + 0.5, top + 1.5); ctx.fillStyle = b.waiting ? '#c9cfd8' : '#fff4cf'; ctx.fillText(label, cx, top + 1);
+      }
     } else if (!b.conn && b.type !== 'rubble') bubble(ctx, cx, top, 'road', true);
   }
-  for (const a of R.agents) if (a.emoteShow > 0 && a.sx !== undefined) bubble(ctx, a.sx, a.sy - 17 + (a.spr.look.age === 'kid' ? 3 : 0), a.emote, false);
+  for (const a of R.agents) if (a.say && a.sx !== undefined) speech(ctx, a.sx, a.sy - (a.folk ? 24 : 18) + (a.spr.look.age === 'kid' ? 3 : 0), a.say.text, a.folk);
+  for (const a of R.agents) if (a.emoteShow > 0 && !a.say && a.sx !== undefined) bubble(ctx, a.sx, a.sy - 17 + (a.spr.look.age === 'kid' ? 3 : 0), a.emote, false);
   for (const p of G.petitions) {
     const b = BMAP.get(p.anchor); if (!b) continue;
     const sp = spriteFor(b); const def = PETITIONS.find(d => d.key === p.key);
@@ -264,7 +293,7 @@ function drawBuilding(ctx, b) {
   if (b.active && sp.glow) {
     // pulsing neon sign
     const [gx, gy, gw, gh] = sp.glow, a = 0.18 + 0.14 * Math.sin(R.time * 5 + b.id);
-    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(255,80,180,${a})`;
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = `rgba(${sp.glowCol || '255,80,180'},${a})`;
     ctx.fillRect(px + gx - 2, py + gy - 2, gw + 4, gh + 4); ctx.globalCompositeOperation = 'source-over';
   }
   if (sp.lantern && b.prog >= 1) {
@@ -310,6 +339,16 @@ function pickAgentAt(wx, wy) {
     if (wx >= a.sx - 6 && wx <= a.sx + 6 && wy >= a.sy - 17 && wy <= a.sy + 1 && (!best || a.sy > best.sy)) best = a;
   }
   return best;
+}
+// a little speech balloon with text, in world pixels
+function speech(ctx, cx, y, text, gold) {
+  ctx.font = '600 6px "Pixelify Sans", monospace'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const w = Math.ceil(ctx.measureText(text).width) + 6, h = 9, x = Math.round(cx - w / 2); y = Math.round(y - h - 2);
+  ctx.fillStyle = '#2a1c12'; ctx.fillRect(x, y + 1, w, h - 2); ctx.fillRect(x + 1, y, w - 2, h);
+  ctx.fillStyle = gold ? '#fff3c4' : '#fffaf0'; ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.fillStyle = '#2a1c12'; ctx.fillRect(Math.round(cx) - 1, y + h, 3, 1); ctx.fillRect(Math.round(cx), y + h + 1, 1, 1);
+  ctx.fillStyle = gold ? '#fff3c4' : '#fffaf0'; ctx.fillRect(Math.round(cx), y + h - 1, 1, 1);
+  ctx.fillStyle = '#2a1c12'; ctx.fillText(text, x + 3, y + h / 2 + 0.5);
 }
 function bubble(ctx, cx, y, icon, warn) {
   const x = Math.round(cx - 7); y = Math.round(y - 14);

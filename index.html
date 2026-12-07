@@ -15,12 +15,13 @@
 <header id="hud">
   <div class="crest">
     <div class="nm"><span id="cityName">New Harrow</span><span id="term" class="pill">Term 1</span></div>
-    <div class="date"><span id="date">Jan · Year 1</span><span id="clock" class="clock" title="Time of day. Crews only work during their shift.">06:00</span><div class="daytrack"><i id="dayBar"></i></div></div>
+    <div class="date"><span id="date">Jan · Year 1</span><span id="clock" class="clock" title="Time of day. Night crews cost more and keep neighbours awake.">06:00</span><div class="daytrack"><i id="dayBar"></i></div></div>
   </div>
   <div class="chips">
     <div class="chip"><small>Treasury</small><b id="money">$0</b><span id="net">+$0/mo</span></div>
     <div class="chip"><small>Citizens</small><b id="pop">0</b><span id="popSub" class="sub">0 homes</span></div>
-    <div class="chip wide"><small>Approval</small><b id="apv">0%</b><div class="apbar"><i id="apFill"></i><em id="apNeed"></em></div><span id="apTrend">steady</span></div>
+    <div class="chip" id="bldChip" title="Builders work on this many sites at once, day and night. You gain builders as the town grows (50, 150, 300 and 600 citizens). Extra sites wait their turn."><small>Builders</small><b id="bld">0 / 3</b><span id="bldSub" class="sub">idle</span></div>
+    <div class="chip wide" id="apChip" role="button" tabindex="0" aria-label="Approval: open the reasons"><small>Approval</small><b id="apv">0%</b><div class="apbar"><i id="apFill"></i><em id="apNeed"></em></div><span id="apTrend">steady</span></div>
     <div class="chip elect"><small>Next election</small><span id="elect"></span></div>
     <div class="chip darkchip" id="darkChip" hidden title="How closely the Frontier Republic is watching you"><small>The Republic</small><b id="darkVal">0%</b><div class="darkbar"><i id="darkFill"></i></div><span id="darkSub" class="sub"></span></div>
   </div>
@@ -36,13 +37,14 @@
 
 <aside id="side">
   <nav id="tabs">
-    <button data-t="requests" class="on">Requests</button><button data-t="approval">Approval</button><button data-t="budget">Budget</button><button data-t="city">City</button><button data-t="record">Record</button>
+    <button data-t="requests" class="on">Town</button><button data-t="folk">Folk</button><button data-t="approval">Approval</button><button data-t="budget">Budget</button><button data-t="city">City</button><button data-t="record">Record</button>
   </nav>
   <div id="panel"></div>
 </aside>
 
 <div id="mapctl">
   <button id="ovBtn" title="Cycle map views: coverage, pollution, road links"><span>Map view</span></button>
+  <button id="rotBtn" hidden title="Which way the front door faces. Auto turns it to the road. Q and E turn it by hand." aria-label="Building facing"><span>Faces: auto</span></button>
   <button id="zoomOut" class="sq" aria-label="Zoom out">−</button><button id="zoomIn" class="sq" aria-label="Zoom in">+</button>
 </div>
 
@@ -66,6 +68,7 @@
 <script src="js/dark.js"></script>
 <script src="js/time.js"></script>
 <script src="js/borders.js"></script>
+<script src="js/folk.js"></script>
 <script src="js/render.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/tutorial.js"></script>

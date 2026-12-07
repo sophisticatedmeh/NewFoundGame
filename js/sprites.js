@@ -509,7 +509,7 @@ function spHouse(v, level) {
     win(p, 6, wy + 15, 5, 5); win(p, 22, wy + 15, 5, 5); flowerBox(p, 5, wy + 22, 7); flowerBox(p, 21, wy + 22, 7);
     p.rect(3, wy + 12, 26, 1, shade(WL.c, -0.3));
   }
-  return { img: finalize(p), up };
+  return v % 3 !== 2 ? { img: finalize(p), up, chim: [23, 1] } : { img: finalize(p), up };
 }
 function spApartment(v) {
   const up = 34, W = 32, H = 32 + up, p = new P(W, H, 300 + v);
@@ -867,6 +867,24 @@ function spTent(v) {
   p.rect(1, 14, 18, 1, shade(col, -0.3));
   return finalize(p, '#2a3444');
 }
+function spPlaza() {
+  const up = 10, W = 48, H = 48 + up, p = new P(W, H, 1500);
+  // paving
+  p.rect(1, up + 1, W - 2, H - up - 2, '#cbbf9f');
+  for (let y = up + 1; y < H - 1; y += 4) for (let x = 1 + ((y >> 2) % 2) * 2; x < W - 1; x += 4) { p.px(x, y, '#b5a886'); p.px(x + 1, y + 2, '#d9cfb2'); }
+  p.rect(1, up + 1, W - 2, 1, '#a89a7a'); p.rect(1, H - 2, W - 2, 1, '#a89a7a');
+  // fountain in the middle
+  const cx = W >> 1, cy = up + 22;
+  p.ell(cx, cy, 11, 8, '#9a9080'); p.ell(cx, cy, 9, 6, '#6fb7ea'); p.ell(cx - 2, cy - 2, 3, 2, '#a8daf6');
+  p.rect(cx - 1, cy - 9, 3, 9, '#c8c0b0'); p.ell(cx, cy - 9, 3, 1, '#b0a898'); p.rect(cx, cy - 13, 1, 4, '#d4ecfa'); p.px(cx - 1, cy - 12, '#d4ecfa'); p.px(cx + 1, cy - 12, '#d4ecfa');
+  // trees in the corners, benches and lamps
+  const t = (tx, ty) => { p.ell(tx, ty + 6, 4, 2, '#8a7a5a'); p.rect(tx - 1, ty, 3, 6, '#6b4426'); p.ell(tx, ty - 3, 5, 5, '#3f8a34'); p.ell(tx - 1, ty - 4, 3, 3, '#5aab44'); p.px(tx - 2, ty - 6, '#86cc5c'); };
+  t(7, up + 6); t(W - 8, up + 6); t(7, H - 12); t(W - 8, H - 12);
+  for (const [bx, by] of [[16, H - 7], [27, H - 7]]) { p.rect(bx, by, 6, 2, '#8a5a32'); p.rect(bx, by + 2, 1, 2, '#5a3a22'); p.rect(bx + 5, by + 2, 1, 2, '#5a3a22'); }
+  for (const lx of [14, W - 15]) { p.rect(lx, up + 3, 1, 10, '#3a3a3a'); p.rect(lx - 1, up + 2, 3, 2, '#f2d48a'); }
+  for (let i = 0; i < 10; i++) p.px(p.ri(12, W - 13), p.ri(up + 34, H - 9), pick(['#f06a8a', '#f5d65b', '#f4f4f4', '#b07ae0']));
+  return { img: finalize(p), up };
+}
 function spScaffold(w, h) {
   const up = 8, W = w * 16, H = h * 16 + up, p = new P(W, H, 990 + w * 10 + h);
   p.rect(1, up + 2, W - 2, H - up - 3, '#a07a4a');
@@ -886,7 +904,7 @@ function spRubble(w, h) {
 }
 
 // ---- registry ----
-const SPRITES = { tiles: {}, trees: {}, house: [], house2: [], apartment: [], shop: [], office: [], farm: [], factory: [], park: [], cit: [], scaffold: {}, rubble: {}, road: [], bridge: [] };
+const SPRITES = { tiles: {}, trees: {}, house: [], house2: [], apartment: [], shop: [], office: [], farm: [], factory: [], park: [], cit: [], scaffold: {}, rubble: {}, turned: {}, road: [], bridge: [] };
 function buildSprites() {
   const S = SPRITES;
   S.grass = [0, 1].map(pal => Array.from({ length: 8 }, (_, i) => grassTile(100 + i * 13 + pal * 500, pal)));
@@ -905,6 +923,8 @@ function buildSprites() {
   S.solar = [spSolar()]; S.sewage = [spSewage()]; S.townhall = [spTownHall()];
   S.bar = [spBar(0), spBar(1)]; S.stripclub = [spClub(0)]; S.university = [spUniversity()]; S.barracks = [spBarracks()]; S.chapel = [spChapel()];
   S.tent = [0, 1, 2].map(spTent);
+  for (const t in NEW_VARIANTS) S[t] = Array.from({ length: NEW_VARIANTS[t] }, (_, v) => spTurned(t, v, 1, 0));
+  S.plaza = [spPlaza()];
   buildBorderSprites();
   S.cultist = [0, 1, 2, 3].map(i => personSprite(makeLook(2000 + i * 11, { outfit: 'robe', style: 'hood', top: '#e8e4d8', age: 'adult', beard: false, glasses: false })));
   S.soldier = [0, 1].map(i => personSprite(makeLook(3000 + i * 7, { outfit: 'uniform', style: 'kepi', accent: '#2e4a7a', bottom: '#2a3550', age: 'adult', fem: false, beard: i === 1, glasses: false })));
@@ -914,7 +934,261 @@ function buildSprites() {
 function spriteFor(b) {
   if (b.prog < 1) { const k = b.w + 'x' + b.h; return SPRITES.scaffold[k] || (SPRITES.scaffold[k] = spScaffold(b.w, b.h)); }
   if (b.type === 'rubble') { const k = b.w + 'x' + b.h; return SPRITES.rubble[k] || (SPRITES.rubble[k] = spRubble(b.w, b.h)); }
-  if (b.type === 'house') { const arr = b.level > 1 ? SPRITES.house2 : SPRITES.house; return arr[b.variant % arr.length]; }
-  const arr = SPRITES[b.type];
-  return arr[b.variant % arr.length];
+  const arr = b.type === 'house' ? (b.level > 1 ? SPRITES.house2 : SPRITES.house) : SPRITES[b.type];
+  const v = b.variant % arr.length, f = b.face | 0;
+  if (f && ROTATES.has(b.type)) {
+    const lv = b.type === 'house' && b.level > 1 ? 2 : 1, k = `${b.type}:${v}:${lv}:${f}`;
+    return SPRITES.turned[k] || (SPRITES.turned[k] = spTurned(b.type, v, lv, f));
+  }
+  return arr[v];
+}
+
+// ---- turned buildings ----
+// face: which way the front door looks. 0 south (toward the camera, the original art), 1 east, 2 north, 3 west.
+// Side and back views are drawn on first use from a short description of each building.
+const ROTATES = new Set(['house', 'apartment', 'shop', 'office', 'factory', 'clinic', 'hospital', 'school', 'police', 'fire', 'bar', 'stripclub', 'university', 'barracks', 'chapel',
+  'boarding', 'rowhouse', 'manor', 'bakery', 'blacksmith', 'sawmill', 'brewery', 'post', 'bank', 'library', 'courthouse', 'inn', 'theatre', 'museum']);
+// buildings drawn only by the turning code, front view included
+const NEW_VARIANTS = { boarding: 2, rowhouse: 3, manor: 2, bakery: 1, blacksmith: 1, sawmill: 1, brewery: 1, post: 1, bank: 1, library: 1, courthouse: 1, inn: 1, theatre: 1, museum: 1 };
+const FACE_ARROW = ['↓', '→', '↑', '←'], FACE_WORD = ['south', 'east', 'north', 'west'], FACE_ORDER = [0, 1, 3, 2];
+function faceDims(type, face) { const d = BUILD[type]; return (face & 1) && ROTATES.has(type) ? { w: d.h, h: d.w } : { w: d.w, h: d.h }; }
+function turnSpec(type, v, lv) {
+  switch (type) {
+    case 'house': { const WL = WALLS[(v >> 1) % WALLS.length]; return { roof: 'gable', rc: ROOFS[v % ROOFS.length], wc: WL.c, ws: WL.s, wallH: lv === 1 ? 17 : 27, up: lv === 1 ? 10 : 20, floors: lv, chimney: v % 3 !== 2, flowers: true, dc: ['#7a4a2a', '#3f5f8a', '#5a7a3a', '#8a3a3a'][v % 4] }; }
+    case 'apartment': return { roof: 'flat', rc: '#8f857a', wc: ['#b8664a', '#a45a48', '#c98a5a'][v % 3], ws: 'brick', wallH: 49, up: 34, floors: 4, tank: true, escape: true, dc: '#3f4f6a', awn: '#2f7a6a' };
+    case 'shop': return { roof: 'gable', rc: ['#6d4f8a', '#4a6a8a', '#8a5a36'][v % 3], wc: ['#f0e2c4', '#e6d0e0', '#d6e6d0'][v % 3], ws: 'plaster', wallH: 19, up: 12, awn: ['#d94a4a', '#3f8fd1', '#4fa858', '#e3a83a'][v % 4], sign: '#e3a83a', crates: true, dc: '#6b4426' };
+    case 'office': return { roof: 'flat', rc: '#7d8590', wc: '#3d5f86', ws: 'glass', wallH: 60, up: 42, floors: 0, antenna: true, dc: '#2b4563' };
+    case 'factory': return { roof: 'saw', rc: '#7f858d', wc: '#9a6b55', ws: 'brick', wallH: 38 - (0), up: 28, stack: true, frame: '#d6d0c4', crates: true, dc: '#5a5f66' };
+    case 'clinic': return { roof: 'gable', rc: '#3d8f8a', wc: '#eef0ea', ws: 'plaster', wallH: 18, up: 12, badge: 'cross', dc: '#5aa0a0' };
+    case 'hospital': return { roof: 'flat', rc: '#c9c6be', wc: '#f1f2ee', ws: 'plaster', wallH: 46, up: 26, floors: 3, helipad: true, badge: 'cross', frame: '#d6e8f0', dc: '#5aa0a0', awn: '#3d8f8a' };
+    case 'school': return { roof: 'gable', roofTop: 6, rc: '#4b5a6e', wc: '#c4704d', ws: 'brick', wallH: 20, up: 22, tower: '#d8c9a8', dc: '#2f5a8a' };
+    case 'police': return { roof: 'gable', rc: '#2e4a7a', wc: '#c8ccd2', ws: 'stone', wallH: 18, up: 12, badge: 'star', beacon: true, frame: '#9aa3ad', dc: '#2e4a7a' };
+    case 'fire': return { roof: 'gable', rc: '#4f3a34', wc: '#b5432f', ws: 'brick', wallH: 20, up: 14, badge: 'flame', siren: true, dc: '#d94a4a' };
+    case 'bar': return { roof: 'gable', rc: ['#5a3a2a', '#3f4a3a'][v % 2], wc: ['#9a6a3f', '#8a5a36'][v % 2], ws: 'wood', wallH: 20, up: 14, warm: true, sign: '#e8d4a0', barrels: true, dc: '#2a1a12' };
+    case 'stripclub': return { roof: 'flat', rc: '#3a2a44', wc: '#4a2f5a', ws: 'brick', wallH: 22, up: 18, dark: true, neon: true, oc: '#3a2440', dc: '#120a16' };
+    case 'university': return { roof: 'gable', roofTop: 16, rc: '#5a4a6e', wc: '#d8cfbc', ws: 'stone', wallH: 28, up: 30, floors: 2, dome: true, frame: '#efe8d6', dc: '#4a3a5a' };
+    case 'barracks': return { roof: 'fort', rc: '#4a4f3a', wc: '#8f8a80', ws: 'stone', wallH: 18, up: 16, palisade: true, slits: true, dc: '#3a2a1a' };
+    case 'boarding': return { roof: 'gable', rc: ['#6a5a4a', '#4a5a6a'][v % 2], wc: ['#bfa88e', '#cf9152'][v % 2], ws: 'wood', wallH: 26, up: 18, floors: 2, sign: '#e8d4a0', mark: 'bed', dc: '#5a3a22' };
+    case 'rowhouse': { const R = ROOFS[(v * 2 + 1) % ROOFS.length]; return { roof: 'gable', rc: R, wc: ['#b8664a', '#c98a5a', '#a45a48'][v % 3], ws: 'brick', wallH: 26, up: 18, floors: 2, doors: 3, chimney: true, flowers: true, dc: ['#3f5f8a', '#5a7a3a', '#8a3a3a'][v % 3] }; }
+    case 'manor': return { roof: 'gable', rc: ['#3f4a5a', '#4b6a46'][v % 2], wc: '#efe6d2', ws: 'plaster', wallH: 30, up: 24, floors: 2, chimney: true, columns: 3, pw: 18, hedges: true, frame: '#ffffff', dc: '#4a3a2a' };
+    case 'bakery': return { roof: 'gable', rc: '#a0522d', wc: '#f0e2c4', ws: 'plaster', wallH: 19, up: 12, awnFull: ['#d9a24a', '#f6efe2'], sign: '#f3e6c6', mark: 'bread', chimney: true, dc: '#6b4426' };
+    case 'blacksmith': return { roof: 'gable', rc: '#4a4a4a', wc: '#8f8a80', ws: 'stone', wallH: 18, up: 12, chimney: true, forge: true, sign: '#c8c2b4', mark: 'anvil', dc: '#2a2420' };
+    case 'sawmill': return { roof: 'gable', rc: '#6b4426', wc: '#9a6a3f', ws: 'wood', wallH: 22, up: 14, logs: true, dw: 12, sign: '#e8d4a0', mark: 'saw', dc: '#4a3020' };
+    case 'brewery': return { roof: 'gable', roofTop: 14, rc: '#7a3a2a', wc: '#c46f55', ws: 'brick', wallH: 28, up: 22, floors: 2, stack: true, barrels: true, sign: '#e3a83a', mark: 'mug', dw: 8, dc: '#5a3a22' };
+    case 'post': return { roof: 'gable', rc: '#3f5f8a', wc: '#e8d9b5', ws: 'plaster', wallH: 19, up: 12, awn: '#3f5f8a', sign: '#f2c94c', mark: 'letter', pole: true, dc: '#3f5f8a' };
+    case 'bank': return { roof: 'flat', rc: '#a8a296', wc: '#d8d2c4', ws: 'stone', wallH: 30, up: 22, tall: true, frame: '#efe8d6', columns: 4, pw: 22, pediment: true, mark: 'coin', dc: '#4a3a2a' };
+    case 'library': return { roof: 'gable', rc: '#4a6a5a', wc: '#c46f55', ws: 'brick', wallH: 22, up: 14, tall: true, frame: '#efe8d6', columns: 2, pw: 12, sign: '#f3ecd6', mark: 'book', dc: '#2f5a4a' };
+    case 'courthouse': return { roof: 'flat', rc: '#b0a898', wc: '#e6dfcf', ws: 'stone', wallH: 40, up: 30, floors: 2, frame: '#efe8d6', columns: 5, pw: 28, pediment: true, clock: true, mark: 'scales', dc: '#4a3a2a' };
+    case 'inn': return { roof: 'gable', rc: '#5a3a2a', wc: '#cf9152', ws: 'wood', wallH: 28, up: 20, floors: 2, warm: true, chimney: true, sign: '#e8d4a0', mark: 'bed', barrels: true, dc: '#5a3a22' };
+    case 'theatre': return { roof: 'flat', rc: '#5a2a3a', wc: '#8a2a3a', ws: 'brick', wallH: 28, up: 22, frame: '#e8c87a', tall: true, marquee: true, pediment: true, dw: 8, oc: '#3a1a22', dc: '#2a1218' };
+    case 'museum': return { roof: 'flat', rc: '#a8a296', wc: '#ece6d6', ws: 'stone', wallH: 36, up: 26, tall: true, frame: '#ffffff', columns: 6, pw: 30, pediment: true, pole: true, banners: true, dc: '#3a3a42' };
+    case 'chapel': return { roof: 'gable', roofTop: 14, rc: '#6a6a72', wc: '#efece4', ws: 'plaster', wallH: 20, up: 30, steeple: true, tall: true, frame: '#d8d4c8', oc: '#3a3640', dc: '#3a3a42' };
+  }
+}
+// roof seen from the gable end: the ridge runs away from the camera
+function roofEnd(p, x0, y0, w, h, col) {
+  const dk = shade(col, -0.28), d1 = shade(col, -0.14), l1 = shade(col, 0.1), l2 = shade(col, 0.3), mid = x0 + (w >> 1);
+  for (let y = 0; y < h; y++) {
+    const row = Math.floor(y / 3), seam = y % 3 === 2;
+    for (let x = 0; x < w; x++) {
+      const left = x0 + x < mid, base = left ? d1 : col;
+      let c = seam ? shade(base, -0.12) : base;
+      if (!seam && (x + row * 2) % 5 === 0) c = shade(base, -0.08);
+      if (!left && y % 3 === 0 && !seam) c = l1;
+      p.px(x0 + x, y0 + y, c);
+    }
+  }
+  p.rect(mid - 1, y0, 2, h, l2);
+  p.rect(x0, y0, 1, h, dk); p.rect(x0 + w - 1, y0, 1, h, dk); p.rect(x0, y0, w, 1, dk);
+}
+function gableEnd(p, x0, wy, w, apex, col, roofCol) {
+  // the triangular wall under the ridge, with a rake board along each slope
+  const half = w / 2, dk = shade(roofCol, -0.3);
+  for (let i = 0; i < apex; i++) {
+    const hw = Math.round(half * (1 - (i + 1) / (apex + 1)));
+    const cx = x0 + half;
+    p.rect(cx - hw, wy - 1 - i, hw * 2, 1, i === 0 ? shade(col, -0.2) : col);
+    p.px(cx - hw - 1, wy - 1 - i, dk); p.px(cx + hw, wy - 1 - i, dk);
+  }
+  p.rect(x0 - 1, wy - 1, w + 2, 1, dk);
+}
+function windowRow(p, s, W, y, opt = {}) {
+  const n = Math.max(2, Math.floor((W - 8) / 7)), span = n * 7 - 3, x0 = Math.round((W - span) / 2);
+  for (let i = 0; i < n; i++) {
+    const x = x0 + i * 7;
+    if (opt.skip && opt.skip(x)) continue;
+    if (s.warm) { p.rect(x - 1, y - 1, 6, 6, '#5a3a22'); p.rect(x, y, 4, 4, '#f6c05a'); p.rect(x, y, 4, 1, '#ffe7a0'); }
+    else if (s.dark) { p.rect(x, y, 4, 5, '#1a1020'); p.rect(x, y + 4, 4, 1, '#c060ff'); }
+    else if (s.tall) win(p, x + 1, y, 2, 7, s.frame);
+    else win(p, x, y, 4, 4, s.frame || '#f3e6c6');
+  }
+}
+function signMark(p, cx, cy, kind) {
+  const k = '#2a1c12';
+  if (kind === 'bread') { p.rect(cx - 3, cy - 1, 6, 3, '#c8853a'); p.rect(cx - 2, cy - 2, 4, 1, '#e0a85a'); p.px(cx - 1, cy, '#f3d38a'); p.px(cx + 1, cy - 1, '#f3d38a'); }
+  else if (kind === 'anvil') { p.rect(cx - 3, cy - 2, 6, 2, '#5a5f66'); p.rect(cx - 1, cy, 2, 1, '#5a5f66'); p.rect(cx - 2, cy + 1, 4, 1, '#3a3f46'); p.px(cx + 3, cy - 2, '#5a5f66'); }
+  else if (kind === 'saw') { p.ell(cx, cy, 2, 2, '#9aa1a9'); p.px(cx, cy, k); p.px(cx - 3, cy, '#9aa1a9'); p.px(cx + 3, cy, '#9aa1a9'); p.px(cx, cy - 3, '#9aa1a9'); p.px(cx, cy + 3, '#9aa1a9'); }
+  else if (kind === 'mug') { p.rect(cx - 2, cy - 2, 3, 4, '#e3a83a'); p.rect(cx - 2, cy - 2, 3, 1, '#fff6d8'); p.px(cx + 1, cy - 1, '#e3a83a'); p.px(cx + 1, cy, '#e3a83a'); }
+  else if (kind === 'letter') { p.rect(cx - 3, cy - 2, 6, 4, '#f6f6f2'); p.px(cx - 2, cy - 1, k); p.px(cx - 1, cy, k); p.px(cx, cy, k); p.px(cx + 1, cy - 1, k); }
+  else if (kind === 'book') { p.rect(cx - 3, cy - 2, 6, 4, '#4a78c8'); p.rect(cx, cy - 2, 1, 4, '#f3ecd6'); }
+  else if (kind === 'bed') { p.rect(cx - 3, cy, 6, 2, '#7a4a2a'); p.rect(cx - 3, cy - 1, 2, 1, '#f6f6f2'); p.rect(cx - 1, cy - 1, 4, 1, '#c84a4a'); p.px(cx - 3, cy - 2, '#7a4a2a'); }
+  else if (kind === 'coin') { p.ell(cx, cy, 2, 2, '#f2c94c'); p.rect(cx, cy - 2, 1, 5, '#a07a1a'); }
+  else if (kind === 'scales') { p.rect(cx, cy - 2, 1, 5, '#a07a1a'); p.rect(cx - 3, cy - 2, 7, 1, '#a07a1a'); p.rect(cx - 3, cy, 2, 1, '#a07a1a'); p.rect(cx + 2, cy, 2, 1, '#a07a1a'); }
+}
+function spTurned(type, v, lv, face) {
+  if (face === 3) {
+    // the west view is the east view seen in a mirror
+    const e = spTurnedRaw(type, v, lv, 1), W = e.p.w, q = new P(W, e.p.h, 1);
+    q.x.translate(W, 0); q.x.scale(-1, 1); q.x.drawImage(e.p.c, 0, 0); q.x.setTransform(1, 0, 0, 1, 0, 0);
+    const o = { img: finalize(q, e.s.oc), up: e.s.up };
+    for (const k of ['smoke', 'flag', 'glow', 'glowCol', 'lantern', 'chim']) if (e.props[k]) o[k] = e.props[k];
+    if (o.smoke) o.smoke = o.smoke.map(([x, y]) => [W - 1 - x, y]);
+    if (o.chim) o.chim = [W - 1 - o.chim[0], o.chim[1]];
+    if (o.flag) o.flag = [W - 8 - o.flag[0], o.flag[1]];
+    if (o.lantern) o.lantern = [W - o.lantern[0], o.lantern[1]];
+    if (o.glow) o.glow = [W - o.glow[0] - o.glow[2], o.glow[1], o.glow[2], o.glow[3]];
+    return o;
+  }
+  const e = spTurnedRaw(type, v, lv, face);
+  return Object.assign({ img: finalize(e.p, e.s.oc), up: e.s.up }, e.props);
+}
+function spTurnedRaw(type, v, lv, face) {
+  const s = turnSpec(type, v, lv), dm = faceDims(type, face), side = face === 1;
+  const W = dm.w * T, up = s.up, H = dm.h * T + up, p = new P(W, H, 7000 + v * 13 + face * 101 + lv * 7 + type.length);
+  const wy = H - s.wallH, top = s.roofTop != null ? s.roofTop : 1, props = {}, front = face === 0;
+  // front doors and porch, worked out first so the ground-floor windows can leave room for them
+  const dw = s.dw || 5, nd = s.doors || 1;
+  const doorXs = Array.from({ length: nd }, (_, i) => (nd === 1 ? (W >> 1) : Math.round(W * (i + 0.5) / nd)) - (dw >> 1));
+  const pw = s.columns ? Math.min(W - 8, s.pw || 20) : 0, px0 = (W - pw) >> 1;
+  const frontSkip = x => (pw && x + 4 > px0 - 2 && x < px0 + pw + 2) || doorXs.some(dx => x + 4 > dx - 2 && x < dx + dw + 2);
+  // ---- behind the building ----
+  if (s.palisade) for (let x = 1; x < W - 1; x += 3) { p.rect(x, 4, 3, wy - 2, '#7a5030'); p.rect(x, 4, 1, wy - 2, '#9a6a3f'); p.px(x + 1, 3, '#7a5030'); }
+  if (s.stack) {
+    const sx = side ? 6 : W - 11; p.rect(sx, 0, 7, 40, '#a24a3a'); for (let y = 2; y < 40; y += 8) p.rect(sx, y, 7, 3, '#e8e2d6');
+    p.rect(sx, 0, 2, 40, 'rgba(255,255,255,0.18)'); p.rect(sx - 1, 0, 9, 2, '#5a2a20'); props.smoke = [[sx + 3, 0]];
+  }
+  // ---- roof ----
+  const rh = wy - top;
+  if (s.roof === 'gable') {
+    if (side) roofEnd(p, 1, top, W - 2, rh, s.rc); else roofGable(p, 1, top, W - 2, rh, s.rc);
+  } else if (s.roof === 'flat') {
+    roofFlat(p, 2, top + 2, W - 4, rh - 2, s.rc);
+  } else if (s.roof === 'saw') {
+    const ry = 14; p.rect(2, ry, W - 4, wy - ry, s.rc);
+    if (side) for (let x = 2; x < W - 2; x += 10) { for (let xx = 0; xx < 7 && x + xx < W - 2; xx++) p.rect(x + xx, ry, 1, wy - ry, xx % 3 === 0 ? '#9aa1a9' : '#8a9199'); p.rect(x + 7, ry, 3, wy - ry, '#5e9ac8'); p.rect(x + 7, ry, 1, wy - ry, '#a9d6f2'); }
+    else for (let y = ry; y < wy - 2; y += 8) { p.rect(2, y, W - 4, 3, '#5e9ac8'); p.rect(2, y, W - 4, 1, '#a9d6f2'); for (let yy = 3; yy < 8 && y + yy < wy; yy++) p.rect(2, y + yy, W - 4, 1, yy % 3 === 0 ? '#9aa1a9' : '#8a9199'); }
+    p.rect(2, wy - 2, W - 4, 2, '#4f545a');
+  } else if (s.roof === 'fort') {
+    p.rect(3, wy - 4, W - 6, 5, s.rc); p.rect(3, wy - 4, W - 6, 1, '#6a7050');
+    for (let x = 4; x < W - 4; x += 4) p.rect(x, wy - 6, 2, 2, s.wc);
+  }
+  if (s.tank) { const tx = side ? W - 12 : 5; p.rect(tx, top, 6, 5, '#b9b2a6'); p.rect(tx, top, 6, 1, '#d6d0c4'); p.rect(side ? 6 : W - 12, top + 2, 4, 4, '#6b6560'); }
+  if (s.antenna) { p.rect((W >> 1) - 1, 0, 1, 5, '#555'); p.px((W >> 1) - 1, 0, '#e04848'); }
+  if (s.helipad) { const cx = W >> 1, cy = top + ((rh) >> 1) + 1; p.ell(cx, cy, 7, 6, '#e3a83a'); p.ell(cx, cy, 5, 4, s.rc); p.rect(cx - 3, cy - 3, 1, 7, '#f6f6f2'); p.rect(cx + 2, cy - 3, 1, 7, '#f6f6f2'); p.rect(cx - 3, cy, 6, 1, '#f6f6f2'); }
+  if (s.chimney) { const cx = side ? 5 : W - 11; chimney(p, cx, 0, 8); props.chim = [cx + 2, 1]; }
+  // ---- wall ----
+  wall(p, 3, wy, W - 6, s.wallH - 1, s.wc, s.ws);
+  if (s.roof === 'gable' && side) gableEnd(p, 3, wy, W - 6, Math.min(rh - 3, Math.round((W - 6) / 3.2)), s.wc, s.rc);
+  if (s.roof === 'gable' && side && !s.tower && !s.steeple && !s.dome) { const cx = W >> 1, ay = wy - Math.min(6, (rh >> 1)); p.rect(cx - 2, ay, 4, 3, '#2a2a30'); p.rect(cx - 1, ay + 1, 2, 1, s.warm ? '#f6c05a' : '#86b9e0'); }
+  // windows: one row per floor; glass walls are windows already
+  const floors = s.floors != null ? s.floors : 1;
+  if (s.ws !== 'glass') {
+    const step = floors > 1 ? Math.floor((s.wallH - 6) / floors) : 0;
+    for (let f = 0; f < Math.max(1, floors); f++) {
+      const y = floors > 1 ? wy + 4 + f * step : wy + 5, ground = f === Math.max(1, floors) - 1;
+      windowRow(p, s, W, y, { skip: x => (side && ground && x > W - 15) || (front && ground && frontSkip(x)) });
+    }
+    if (floors > 1 && s.ws !== 'brick') for (let f = 1; f < floors; f++) p.rect(3, wy + 2 + f * step, W - 6, 1, shade(s.wc, -0.3));
+  }
+  if (s.slits) for (let x = 7; x < W - 8; x += 12) { p.rect(x, wy + 5, 5, 3, '#1a1a1a'); p.rect(x, wy + 5, 5, 1, '#3a3a3a'); }
+  if (s.flowers && !side && !front) flowerBox(p, 5, wy + (floors > 1 ? s.wallH - 7 : 12), 7);
+  // ---- the way in ----
+  if (side) {
+    // the door is round the corner: an edge-on door, a step, a little canopy and a sign
+    // a door at the corner, half turned away: frame, a sliver of door, the step and path leading off to the side
+    const dx = W - 9;
+    p.rect(dx - 1, H - 12, 6, 11, shade(s.wc, -0.35));
+    p.rect(dx, H - 11, 4, 9, shade(s.dc, -0.25)); p.rect(dx + 2, H - 11, 2, 9, s.dc); p.px(dx + 2, H - 7, '#f3d36b');
+    p.rect(dx - 2, H - 13, 8, 2, s.awn || s.rc); p.rect(dx - 2, H - 11, 8, 1, shade(s.awn || s.rc, -0.35));
+    p.rect(dx - 1, H - 2, 6, 2, '#a89a88'); p.rect(dx + 5, H - 2, W - dx - 5, 2, '#c8b89a');
+    if (s.sign || s.badge) {
+      p.rect(W - 4, wy + 1, 4, 1, '#4a3a2a'); p.rect(W - 5, wy + 2, 4, 6, s.sign || '#f6f6f2');
+      if (s.badge === 'cross') { p.rect(W - 4, wy + 3, 2, 4, '#e04848'); p.rect(W - 5, wy + 4, 4, 2, '#e04848'); }
+      else if (s.badge === 'star') p.rect(W - 4, wy + 3, 2, 4, '#2e4a7a');
+      else if (s.badge === 'flame') p.rect(W - 4, wy + 3, 2, 4, '#d94a4a');
+      else p.rect(W - 4, wy + 4, 2, 2, '#6b4426');
+    }
+    if (s.neon) { p.rect(W - 5, wy - 10, 4, 14, '#1a1020'); p.rect(W - 4, wy - 9, 2, 3, '#ff5fb8'); p.rect(W - 4, wy - 4, 2, 5, '#7ae8ff'); props.glow = [W - 5, wy - 10, 4, 14]; }
+  } else if (front) {
+    if (s.awnFull) for (let x = 0; x < W - 4; x++) { const c = Math.floor(x / 3) % 2 ? s.awnFull[1] : s.awnFull[0]; p.rect(2 + x, wy + 1, 1, 5, c); if (x % 3 === 1) p.px(2 + x, wy + 6, c); }
+    if (pw) {
+      // a columned porch: shaded recess, lintel, columns and steps
+      p.rect(px0, wy + 3, pw, H - wy - 5, shade(s.wc, -0.3));
+      p.rect(px0 - 1, wy + 1, pw + 2, 2, shade(s.wc, 0.12)); p.rect(px0 - 1, wy + 3, pw + 2, 1, shade(s.wc, -0.4));
+      const n = s.columns, gap = (pw - 2) / (n - 1);
+      for (let i = 0; i < n; i++) { const cx = Math.round(px0 + i * gap); p.rect(cx, wy + 4, 2, H - wy - 7, '#f4efe2'); p.px(cx + 1, wy + 4, '#d8d2c4'); p.rect(cx + 1, wy + 5, 1, H - wy - 8, '#d8d2c4'); }
+    }
+    for (const dx of doorXs) {
+      if (s.forge) { p.rect(dx - 1, H - 12, dw + 4, 11, '#2a2420'); p.rect(dx, H - 10, dw + 2, 8, '#f08a24'); p.rect(dx + 1, H - 8, dw, 5, '#ffd257'); props.glow = [dx, H - 10, dw + 2, 8]; props.glowCol = '255,150,60'; }
+      else door(p, dx, H - 11, dw, 9, s.dc);
+      p.rect(dx - 1, H - 2, dw + 2, 2, '#a89a88');
+      if (s.awn) { p.rect(dx - 2, H - 14, dw + 4, 2, s.awn); p.rect(dx - 2, H - 12, dw + 4, 1, shade(s.awn, -0.35)); }
+    }
+    if (pw) p.rect(px0 - 2, H - 3, pw + 4, 2, '#d8d2c4');
+    if (s.forge) { const ax = doorXs[0] + dw + 5; p.rect(ax, H - 6, 5, 2, '#5a5f66'); p.rect(ax + 1, H - 4, 3, 2, '#3a3f46'); }
+    if (s.sign) {
+      // a board over the door with the trade's mark
+      const cx = W >> 1, sy = s.roof === 'gable' ? wy - 8 : wy + 2;
+      p.rect(cx - 7, sy, 14, 7, '#6b4426'); p.rect(cx - 6, sy + 1, 12, 5, s.sign); signMark(p, cx, sy + 3, s.mark);
+    } else if (s.mark && s.pediment) signMark(p, W >> 1, wy - 3, s.mark);
+    if (s.marquee) {
+      const mx = (W >> 1) - 12; p.rect(mx, H - 16, 24, 4, '#2a1218'); p.rect(mx + 1, H - 15, 22, 2, '#f2c94c');
+      for (let x = mx + 1; x < mx + 23; x += 2) p.px(x, H - 16, '#fff6c8');
+      p.rect(W - 9, wy - 12, 5, 22, '#2a1218'); for (let y = wy - 10; y < wy + 8; y += 3) p.rect(W - 8, y, 3, 2, '#f2c94c');
+      props.glow = [mx, H - 16, 24, 4]; props.glowCol = '255,200,110';
+    }
+    if (s.banners) for (const bx of [px0 - 6, px0 + pw + 3]) { p.rect(bx, wy + 4, 3, 12, '#b5462f'); p.rect(bx, wy + 6, 3, 1, '#f2c94c'); }
+    if (s.logs) for (let i = 0; i < 3; i++) for (let j = 0; j < 3 - i; j++) { const lx = 4 + j * 4 + i * 2, ly = H - 4 - i * 3; p.ell(lx, ly, 2, 1, '#a0744a'); p.px(lx, ly, '#e0b47a'); }
+    if (s.barrels) { const x = W - 8; p.rect(x, H - 8, 4, 6, '#8a5a32'); p.rect(x, H - 7, 4, 1, '#4a4a4a'); p.rect(x, H - 4, 4, 1, '#4a4a4a'); }
+    if (s.hedges) for (const hx of [4, W - 12]) { p.rect(hx, H - 5, 8, 4, '#3f8a34'); p.rect(hx, H - 5, 8, 1, '#5aab44'); }
+    if (s.flowers) for (let i = 0; i < nd; i++) flowerBox(p, doorXs[i] + dw + 2, wy + s.wallH - 9, 4);
+  } else {
+    // seen from the back: no door, just the yard
+    if (s.crates) { p.rect(5, H - 7, 5, 5, '#a0744a'); p.rect(5, H - 7, 5, 1, '#c89a64'); p.rect(11, H - 5, 4, 3, '#8a5a32'); }
+    if (s.barrels) for (const x of [4, W - 8]) { p.rect(x, H - 8, 4, 6, '#8a5a32'); p.rect(x, H - 7, 4, 1, '#4a4a4a'); p.rect(x, H - 4, 4, 1, '#4a4a4a'); }
+    if (s.escape) { for (let y = wy + 6; y < H - 8; y += 10) { p.rect(W - 11, y, 7, 1, '#3a3a3a'); for (let i = 0; i < 6; i++) p.px(W - 11 + i, y + 1 + i, '#3a3a3a'); } }
+    if (s.neon) { p.rect(8, wy - 7, 16, 6, '#1a1020'); p.rect(10, wy - 5, 12, 1, '#7ae8ff'); props.glow = [8, wy - 7, 16, 6]; }
+    if (s.logs) for (let i = 0; i < 3; i++) for (let j = 0; j < 4 - i; j++) { const lx = 5 + j * 4 + i * 2, ly = H - 4 - i * 3; p.ell(lx, ly, 2, 1, '#a0744a'); p.px(lx, ly, '#e0b47a'); }
+    if (!s.crates && !s.barrels && !s.escape && !s.neon && !s.logs) { p.rect(5, H - 5, 3, 3, '#5f6a66'); p.rect(9, H - 5, 3, 3, '#5f6a66'); p.rect(5, H - 6, 7, 1, '#3f4a46'); }
+  }
+  // ---- landmarks on top ----
+  if (s.badge && !side && s.roof === 'gable') { const cx = W >> 1, by = top + 3; p.rect(cx - 3, by, 7, 6, '#f6f6f2'); p.rect(cx - 1, by + 1, 2, 4, s.badge === 'cross' ? '#e04848' : s.badge === 'star' ? '#2e4a7a' : '#d94a4a'); p.rect(cx - 2, by + 2, 4, 2, s.badge === 'cross' ? '#e04848' : s.badge === 'star' ? '#f2c94c' : '#f2c94c'); }
+  if (s.pediment && front) { const pw2 = (pw || Math.min(W - 10, 24)) + 6, pa = Math.min(8, wy - top - 2); gableEnd(p, (W - pw2) >> 1, wy + 1, pw2, pa, shade(s.wc, 0.08), '#8a8478'); if (s.mark && !s.sign) signMark(p, W >> 1, wy - 2, s.mark); }
+  if (s.clock) { const cx = W >> 1; p.rect(cx - 5, 2, 10, 12, s.wc); p.rect(cx - 6, 0, 12, 3, '#6a6a72'); p.ell(cx, 8, 3, 3, '#f6f2e6'); p.px(cx, 6, '#2a1c12'); p.px(cx, 7, '#2a1c12'); p.px(cx + 1, 8, '#2a1c12'); p.rect(cx - 2, 14, 4, 1, shade(s.wc, -0.3)); }
+  if (s.pole) { const fx = side ? 2 : W - 3; p.rect(fx, wy - 16, 1, 18, '#6a6a6a'); props.flag = [fx - 7 < 0 ? 0 : fx - 7, wy - 16]; }
+  if (s.beacon) { const cx = W >> 1; p.rect(cx - 3, 0, 6, 3, '#3a5a9a'); p.rect(cx - 1, 0, 2, 2, '#7ab8ff'); }
+  if (s.siren) { p.rect(side ? 4 : W - 6, wy + 2, 2, 6, '#3a3a3a'); p.px(side ? 5 : W - 5, wy + 2, '#e04848'); }
+  if (s.tower) {
+    const cx = W >> 1;
+    p.rect(cx - 5, 0, 10, 2, '#3a4658'); p.rect(cx - 6, 2, 12, 3, s.rc);
+    p.rect(cx - 4, 5, 8, 14, s.tower); p.rect(cx - 3, 7, 6, 6, '#3a2a1a'); p.rect(cx - 1, 8, 2, 4, '#e3b33a');
+    p.rect(side ? 1 : W - 2, wy - 6, 1, 14, '#888'); p.rect(side ? 2 : W - 7, wy - 6, 5, 3, '#d94a4a'); p.rect(side ? 2 : W - 7, wy - 5, 5, 1, '#f6efe2');
+  }
+  if (s.dome) {
+    const cx = W >> 1;
+    p.rect(cx - 8, 14, 16, 10, s.wc);
+    p.ell(cx, 14, 9, 9, '#4f9a86'); p.ell(cx - 2, 12, 5, 5, '#6fbaa4'); p.ell(cx - 3, 10, 2, 2, '#a0dccc');
+    p.rect(cx - 10, 14, 20, 2, '#3a7a68'); p.rect(cx - 9, 16, 18, 8, '#e6ddc8');
+    for (let c = 0; c < 4; c++) p.rect(cx - 7 + c * 4, 17, 2, 7, '#bfb49c');
+    props.flag = [cx, 0]; p.rect(cx - 1, 2, 2, 4, '#c8a040');
+  }
+  if (s.palisade) { p.rect(side ? W - 3 : 2, wy - 14, 1, 14, '#555'); props.flag = [side ? W - 10 : 3, wy - 14]; props.flagCol = '#3a3a3a'; }
+  if (s.steeple) {
+    const cx = W >> 1;
+    p.rect(cx - 3, 8, 6, 14, s.wc); p.rect(cx - 3, 8, 1, 14, '#ffffff');
+    for (let y = 0; y < 8; y++) { const hw = Math.max(1, Math.round(4 - y * 0.45)); p.rect(cx - hw, y, hw * 2, 1, '#55555e'); }
+    p.rect(cx - 2, 11, 4, 5, '#2a2a30'); p.rect(cx - 1, 12, 2, 3, '#fff2b8');
+    props.lantern = [cx, 13];
+  }
+  return { p, s, props };
 }

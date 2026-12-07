@@ -2,8 +2,9 @@
 // ---------- Boot & main loop ----------
 let lastT = performance.now(), acc = 0;
 
-function startNew(name) { newGame(name); afterLoad(); if (!tutDone()) Tut.start(); else notify(`Welcome to ${G.cityName}, Mayor. Start by laying a road off the station road.`, 'info'); }
-function continueGame() { if (!loadGame()) { notify('That save could not be loaded.', 'bad'); return; } afterLoad(); if (G.tut) Tut.show(); notify(`Welcome back to ${G.cityName}.`, 'info'); }
+let playing = false; // true once a real game is on, not the backdrop behind the welcome letter
+function startNew(name) { playing = true; newGame(name); afterLoad(); if (!tutDone()) Tut.start(); else notify(`Welcome to ${G.cityName}, Mayor. Start by laying a road off the station road.`, 'info'); }
+function continueGame() { playing = true; if (!loadGame()) { notify('That save could not be loaded.', 'bad'); return; } afterLoad(); if (G.tut) Tut.show(); notify(`Welcome back to ${G.cityName}.`, 'info'); }
 function afterLoad() {
   const c = document.getElementById('coach'); if (c) c.remove();
   bakeAll(); R.agents = []; R.particles = []; R.noisy = []; acc = 0;
@@ -37,6 +38,7 @@ function frame(now) {
     const running = !G.gameOver && !UI.modalOpen && UI.speed > 0;
     if (running) {
       acc += dt * UI.speed;
+      advanceConstruction(dt * UI.speed);
       const dayLen = SEC_PER_MONTH / DAYS_PER_MONTH;
       while (acc >= dayLen) { acc -= dayLen; dayTick(); if (UI.modalOpen || G.gameOver) { acc = 0; break; } }
     }
@@ -49,6 +51,9 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// save when the tab is closed or hidden, so a long month is never lost
+window.addEventListener('pagehide', () => { if (playing) saveGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && playing) saveGame(); });
 window.addEventListener('DOMContentLoaded', () => {
   buildSprites();
   initRender();

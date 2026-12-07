@@ -20,5 +20,6 @@ Then go to http://localhost:8765.
 - `js/data.js`: buildings, petitions and decisions
 - `js/world.js`: map generation
 - `js/sim.js`, `js/dark.js`: simulation, approval and the darker storylines
-- `js/time.js`: day and night, construction crews and lighting
+- `js/time.js`: day and night, build timers and builders, crews and lighting
+- `js/folk.js`: the regular townsfolk, their traits and memories, the notice board and street talk
 - `js/render.js`, `js/ui.js`, `js/tutorial.js`, `js/main.js`: drawing, interface, first-time tutorial and game loop

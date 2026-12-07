@@ -1,6 +1,6 @@
 'use strict';
 // ---------- Day and night, and the construction crews that work by them ----------
-// One turn of the clock, dawn to dawn, spans many in-game months so days and nights last long enough to plan around.
+// A month lasts a real hour at 1x, and the sun goes round six times in it: 5 minutes of day, then 5 of night.
 // Day 06:00–18:00 and night 18:00–06:00 are equal halves.
 const DAY_START = 6, NIGHT_START = 18;
 const CYCLE_SEC = 600;       // real seconds for a full day and night at 1x: 5 minutes of each
@@ -22,6 +22,8 @@ function rebuildWorks() { world.rw.fill(0); for (const w of G.works) world.rw[wo
 
 // ---- the clock ----
 // how far through the current month we are (drives the month bar)
+// months since the founding, counting today's share of this month
+function nowM() { return G ? G.month + G.day / DAYS_PER_MONTH : 0; }
 function monthFrac() {
   if (!G) return 0;
   const part = typeof acc === 'number' ? acc / (SEC_PER_MONTH / DAYS_PER_MONTH) : 0;
@@ -30,14 +32,16 @@ function monthFrac() {
 // how far through the current day/night cycle we are, 0 = dawn
 function dayFrac() {
   if (!G) return 0.3;
-  return ((G.month % CYCLE_MONTHS) + monthFrac()) / CYCLE_MONTHS;
+  return cycleAt(G.month + monthFrac());
 }
+// where in the day/night turn a moment falls, from months since the founding (whole seconds keep it exact)
+function cycleAt(months) { return ((months * SEC_PER_MONTH) % CYCLE_SEC + CYCLE_SEC) % CYCLE_SEC / CYCLE_SEC; }
 const hourAt = frac => (DAY_START + frac * 24) % 24;
 const hourNow = () => hourAt(dayFrac());
 const isNightHour = h => h >= NIGHT_START || h < DAY_START;
 const shiftAtHour = h => isNightHour(h) ? 'night' : 'day';
 const shiftNow = () => shiftAtHour(hourNow());
-const shiftOnDay = d => shiftAtHour(hourAt(((G.month % CYCLE_MONTHS) + d / DAYS_PER_MONTH) / CYCLE_MONTHS));
+const shiftOnDay = d => shiftAtHour(hourAt(cycleAt(G.month + d / DAYS_PER_MONTH)));
 function clockText() { const h = hourNow(); return `${isNightHour(h) ? CREW.night.icon : CREW.day.icon} ${String(Math.floor(h)).padStart(2, '0')}:${Math.floor(h % 1 * 6)}0`; }
 function untilShift(shift) {
   const h = hourNow(), start = shift === 'day' ? DAY_START : NIGHT_START;
@@ -75,7 +79,7 @@ function homesNear(rects) {
 function crewSites(shift) {
   const s = [];
   for (const w of G.works) if (w.shift === shift) s.push({ x: w.x, y: w.y, w: 1, h: 1, road: true });
-  for (const b of G.buildings) if (b.prog < 1 && b.shift === shift) s.push(b);
+  for (const b of G.buildings) if (b.prog < 1 && !b.waiting && b.type !== 'rubble' && b.shift === shift) s.push(b);
   return s;
 }
 // How much the crews of one shift disturb the city while they work.
@@ -90,17 +94,37 @@ function crewDisturbance(shift) {
   return { traffic: 0, noise: homes.reduce((a, b) => a + b.res, 0), homes };
 }
 
-// ---- daily work ----
-function crewDay() {
-  const shift = shiftOnDay(G.day);
+// ---- construction, in real time ----
+// Builders: how many building sites can be worked at once. Roads have their own gangs and all move together.
+function builderCount() { const p = G.peakPop || 0; return BUILDERS_START + BUILDER_POP.filter(n => p >= n).length; }
+let BUILDERS_START = 3, BUILDER_POP = [50, 150, 300, 600];
+function sitesWorking() { return G.buildings.filter(b => b.prog < 1 && b.type !== 'rubble' && !b.waiting).length; }
+// gs: game seconds that passed (real seconds × speed)
+function advanceConstruction(gs) {
   for (const w of G.works.slice()) {
-    if (w.shift !== shift) continue;
-    w.prog += 1 / w.days;
+    if (!w.sec) w.sec = w.days === BRIDGE_DAYS ? BRIDGE_SEC : ROAD_SEC;
+    w.prog += gs / w.sec;
     if (w.prog >= 1) {
       G.works.splice(G.works.indexOf(w), 1);
       const k = world.i(w.x, w.y); world.rw[k] = 0; world.road[k] = 1; tileChanged(w.x, w.y); dirty = true;
     }
   }
+  let free = builderCount();
+  for (const b of G.buildings) {
+    if (b.prog >= 1 || b.type === 'rubble') continue;
+    if (free <= 0) { b.waiting = true; continue; }
+    free--; b.waiting = false;
+    b.prog = Math.min(1, b.prog + gs / buildSec(b.type));
+    if (b.prog >= 1) { dirty = true; sfx('done'); folkBuilt(b); }
+  }
+}
+// seconds of work left on a site at 1x, counting the sites queued ahead of it
+function buildLeft(b) { return Math.max(0, (1 - b.prog) * buildSec(b.type)); }
+function fmtDur(sec) { sec = Math.ceil(sec); if (sec >= 3600) return `${Math.floor(sec / 3600)}h ${Math.round(sec % 3600 / 60)}m`; return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }
+
+// ---- daily work ----
+function crewDay() {
+  const shift = shiftOnDay(G.day);
   const live = crewDisturbance(shift);
   R.noisy = shift === 'night' ? live.homes : [];
   const before = G.cw.traffic + G.cw.noise;
@@ -115,7 +139,12 @@ function crewDay() {
 function buildProgress(b) {
   const d = Math.max(1, BUILD[b.type].days);
   if (!b.shift) return 1 / d;
-  return shiftOnDay(G.day) === b.shift ? 1 / d : 0;
+  return shiftShare(b.shift, G.day) / d;
+}
+// how much of game day d (the stretch since the day before) falls in a crew's working hours: a game day is several clock hours long
+function shiftShare(shift, d) {
+  let n = 0; for (let i = 0; i < 12; i++) if (shiftOnDay(d - 1 + (i + 0.5) / 12) === shift) n++;
+  return n / 12;
 }
 
 // ---- the city's daily rhythm ----

@@ -3,7 +3,7 @@
 const T = 16;              // native pixels per tile
 const MAP_W = 80, MAP_H = 80;
 const DAYS_PER_MONTH = 30;
-const SEC_PER_MONTH = 25;  // real seconds per in-game month at 1x  (2-year term ~ 10 min)
+const SEC_PER_MONTH = 3600;  // real seconds per in-game month at 1x: one real hour (a 2-year term ~ 24 hours of play)
 const TERM_MONTHS = 24;
 const THRESHOLDS = [50, 60, 68, 75, 81, 86, 90, 93, 95];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

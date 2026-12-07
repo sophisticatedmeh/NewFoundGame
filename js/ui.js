@@ -23,7 +23,7 @@ function fxTags(fx, extra) {
   const out = [], add = (t, k) => { if (!out.some(o => o[0] === t)) out.push([t, k]); };
   const mods = [].concat(fx.mod || []);
   if (fx.money) add(`${fx.money > 0 ? '+' : '−'}${fmtMoney(Math.abs(fx.money))} now`, fx.money > 0 ? 'pos' : 'neg');
-  const monthly = mods.reduce((a, m) => a + (m.income || 0) - (m.upkeep || 0), 0);
+  const monthly = ECON_K * mods.reduce((a, m) => a + (m.income || 0) - (m.upkeep || 0), 0);
   if (monthly) add(`${monthly > 0 ? '+' : '−'}${fmtMoney(Math.abs(monthly))}/mo`, monthly > 0 ? 'pos' : 'neg');
   const fs = {};
   for (const f of FACTIONS) fs[f.id] = (fx.approval || 0) + (fx.fac && fx.fac[f.id] || 0) + mods.reduce((a, m) => a + (m.approval || 0) + (m.fac && m.fac[f.id] || 0), 0);
@@ -82,6 +82,26 @@ function fxTags(fx, extra) {
   // hand-written hints lead; the rest follow
   const ex = (extra || []).filter(t => !out.some(o => o[0] === t[0]));
   return ex.concat(out);
+}
+// ---- why approval is moving ----
+// Short names for the HUD, and a nudge toward what fixes each worry.
+const FACTOR_SHORT = { power: 'power cuts', water: 'water shortage', sewage: 'sewage', jobs: 'jobs', wages: 'wages', health: 'healthcare', education: 'schools', fire: 'fire safety', leisure: 'parks', crime: 'crime', shopping: 'shops', food: 'food prices', homeTax: 'home tax', bizTax: 'business tax', pollution: 'pollution', disease: 'disease', growth: 'slow growth', camp: 'homeless camp', debt: 'debt', traffic: 'roadworks', noise: 'night noise', rep: 'your record', nightlife: 'nightlife', image: 'reputation', viceSchool: 'vice near schools', lantern: 'sermons', iron: 'heavy hand' };
+const FACTOR_FIX = {
+  power: 'Build wind turbines or a power plant.', water: 'Dig wells or build a water tower.', sewage: 'Build a sewage plant.',
+  jobs: 'Build farms, shops, offices or factories.', wages: 'Offices and factories pay more than farms and shops.',
+  health: 'Build a clinic or hospital, or raise healthcare funding.', education: 'Build a school, or raise school funding.',
+  fire: 'Build a fire station.', leisure: 'Put parks near homes.', crime: 'Build a police station, or raise police funding.',
+  shopping: 'Build more shops.', food: 'Build farms.', homeTax: 'Lower the home tax in Budget.', bizTax: 'Lower business taxes in Budget.',
+  pollution: 'Keep factories and coal plants away from homes.', disease: 'Clinics, clean water and sewage treatment help.',
+  growth: 'Build homes and jobs so settlers keep coming.', camp: 'Build homes for the people in the camp.',
+  debt: 'Raise taxes, trim service funding or take fewer loans.', traffic: 'Lay roads at night, or away from busy streets.',
+  noise: 'Lay roads by day when they are near homes.', rep: 'Your past choices. It changes slowly.', image: 'Fewer saloons and clubs.',
+  viceSchool: 'Move saloons and clubs away from schools.', iron: 'Your hard-line choices.', mod: 'A recent decision or event.',
+};
+const factorShort = f => FACTOR_SHORT[f.key] || f.label.toLowerCase();
+function approvalWhy() {
+  const fs = S.factors || [];
+  return { down: fs.filter(f => f.overall <= -0.3).sort((a, b) => a.overall - b.overall), up: fs.filter(f => f.overall >= 0.3).sort((a, b) => b.overall - a.overall) };
 }
 // ---- what citizens think ----
 const THOUGHTS = {
@@ -153,7 +173,7 @@ function voiceFace(name) {
 }
 const UI = {
   tool: 'select', buildType: null, cat: 'roads', speed: 1, hover: null, hoverB: null, selected: null,
-  drag: null, queue: [], modalOpen: false, tab: 'requests', panelOpen: true, sound: true, lastHud: 0,
+  drag: null, rot: null, queue: [], modalOpen: false, tab: 'requests', panelOpen: true, sound: true, lastHud: 0,
 
   init() {
     this.panelOpen = window.innerWidth > 900;
@@ -162,11 +182,15 @@ const UI = {
     document.querySelectorAll('#speed button').forEach(b => b.onclick = () => this.setSpeed(+b.dataset.s));
     document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { this.tab = b.dataset.t; this.renderPanel(); });
     $('#panelToggle').onclick = () => { this.panelOpen = !this.panelOpen; $('#side').classList.toggle('closed', !this.panelOpen); };
+    const openApproval = () => { this.tab = 'approval'; this.panelOpen = true; $('#side').classList.remove('closed'); this.renderPanel(); };
+    $('#apChip').onclick = openApproval;
+    $('#apChip').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openApproval(); } };
     $('#zoomIn').onclick = () => setZoom(R.zoom + 1);
     $('#zoomOut').onclick = () => setZoom(R.zoom - 1);
     $('#soundBtn').onclick = () => { this.sound = !this.sound; $('#soundBtn').classList.toggle('off', !this.sound); };
     $('#helpBtn').onclick = () => this.showHelp();
     $('#ovBtn').onclick = () => this.cycleOverlay();
+    $('#rotBtn').onclick = () => { this.rot = this.rot == null ? 0 : this.rot === 3 ? null : this.rot + 1; this.syncRot(); };
     this.bindInput();
     const hudRO = new ResizeObserver(() => document.documentElement.style.setProperty('--hudH', $('#hud').offsetHeight + 'px'));
     hudRO.observe($('#hud'));
@@ -186,11 +210,12 @@ const UI = {
     this.renderItems();
   },
   renderItems() {
-    const types = Object.keys(BUILD).filter(k => BUILD[k].cat === this.cat);
+    const need = k => (BUILD[k].unlock && BUILD[k].unlock.pop) || 0;
+    const types = Object.keys(BUILD).filter(k => BUILD[k].cat === this.cat).sort((a, b) => need(a) - need(b));
     $('#items').innerHTML = types.map(t => {
       const d = BUILD[t], u = unlocked(t);
       return `<button class="item ${u.ok ? '' : 'locked'} ${this.buildType === t && this.tool === 'build' ? 'on' : ''}" data-t="${t}">
-        <img src="${thumb(t)}" alt=""><span class="nm">${d.name}</span><span class="cost">${u.ok ? fmtMoney(d.cost) : 'Locked'}</span></button>`;
+        <img src="${thumb(t)}" alt=""><span class="nm">${d.name}</span><span class="cost">${u.ok ? fmtMoney(d.cost) : d.unlock && d.unlock.pop && G.peakPop < d.unlock.pop ? `${d.unlock.pop} citizens` : 'Locked'}</span></button>`;
     }).join('');
     document.querySelectorAll('#items .item').forEach(b => {
       const t = b.dataset.t, d = BUILD[t];
@@ -207,16 +232,39 @@ const UI = {
     if (d.water) bits.push(`Water +${d.water}`);
     if (d.sewage) bits.push(`Sewage +${d.sewage}`);
     if (d.radius) bits.push(`Reach ${d.radius} tiles`);
-    if (d.upkeep) bits.push(`Upkeep ${fmtMoney(d.upkeep)}/mo`);
+    if (d.food) bits.push(`Food +${d.food}`);
+    if (d.tourism) bits.push('Brings visitors');
+    if (d.wealth) bits.push(`Pays ${d.wealth}× home tax`);
+    if (d.upkeep) bits.push(`Upkeep ${fmtMoney(d.upkeep * ECON_K)}/mo`);
+    if (d.days) bits.push(`Builds in ${fmtDur(buildSec(t))}`);
     if (d.zone) bits.push(`Keep ${d.zone.r} tiles from ${d.zone.near.map(t => BUILD[t].name.toLowerCase() + 's').join(', ')}`);
     return `<b>${d.name}</b> · ${fmtMoney(d.cost)}<br>${d.desc}<div class="tipstats">${bits.join(' · ')}</div>${u.ok ? '' : `<div class="bad">${u.why}</div>`}`;
   },
   setTool(tool, type) {
     this.tool = tool; this.buildType = type || null; this.drag = null;
+    if (tool !== 'build') this.rot = null;
+    this.syncRot();
     document.querySelectorAll('#cats [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
     this.renderItems();
     if (tool !== 'select') this.select(null);
     R.cv.style.cursor = tool === 'select' ? 'default' : 'crosshair';
+  },
+  // the facing button only shows while placing something that can turn
+  syncRot() {
+    const el = $('#rotBtn'); if (!el) return;
+    el.hidden = !(this.tool === 'build' && ROTATES.has(this.buildType));
+    el.querySelector('span').textContent = this.rot == null ? 'Faces: auto' : `Faces: ${FACE_ARROW[this.rot]} ${FACE_WORD[this.rot]}`;
+  },
+  turnBy(dir) {
+    if (this.tool === 'build' && ROTATES.has(this.buildType)) {
+      const base = this.rot != null ? this.rot : (this.placeTarget() || { face: 0 }).face;
+      this.rot = ((base + dir) % 4 + 4) % 4; this.syncRot(); return;
+    }
+    const b = this.selected;
+    if (this.tool === 'select' && b && ROTATES.has(b.type)) {
+      const r = turnBuilding(b, dir);
+      if (!r.ok) notify(r.reason, 'bad'); else { recompute(); this.renderInspect(); }
+    }
   },
   cycleOverlay() {
     const opts = [null, 'roads', 'pollution', ...SERVICES];
@@ -247,6 +295,12 @@ const UI = {
     $('#dayBar').style.width = (monthFrac() * 100) + '%';
     Tut.tick();
     const ck = $('#clock'); ck.textContent = clockText(); ck.classList.toggle('night', isNightHour(hourNow()));
+    const nB = builderCount(), busy = Math.min(nB, sitesWorking()), queued = G.buildings.filter(b => b.waiting && b.prog < 1).length;
+    $('#bld').textContent = `${busy} / ${nB}`;
+    $('#bldSub').textContent = queued ? `${queued} waiting` : busy ? 'at work' : 'idle';
+    $('#bldChip').classList.toggle('full', busy >= nB && queued > 0);
+    const bp = $('#bProg'); if (bp && this.selected) bp.textContent = this.buildState(this.selected);
+    const tt = document.querySelector('#tabs [data-t="requests"]'); if (tt) tt.classList.toggle('dot', (this.boardNew || 0) > 0 && this.tab !== 'requests');
     $('#money').textContent = fmtMoney(G.money);
     $('#money').classList.toggle('neg', G.money < 0);
     const net = $('#net'); net.textContent = fmtSigned(s.net, true) + '/mo'; net.className = s.net >= 0 ? 'good' : 'bad';
@@ -258,8 +312,16 @@ const UI = {
     $('#apFill').className = ap >= G.need ? 'good' : 'bad';
     $('#apNeed').style.left = G.need + '%';
     const tr = s.target - G.approval;
-    $('#apTrend').textContent = tr > 1.5 ? '▲ rising' : tr < -1.5 ? '▼ falling' : '● steady';
-    $('#apTrend').className = tr > 1.5 ? 'good' : tr < -1.5 ? 'bad' : '';
+    const why = approvalWhy(), dir = tr > 1.5 ? 1 : tr < -1.5 ? -1 : 0, lead = dir < 0 ? why.down[0] : dir > 0 ? why.up[0] : null;
+    $('#apTrend').textContent = (dir > 0 ? '▲ rising' : dir < 0 ? '▼ falling' : '● steady') + (lead ? ` · ${factorShort(lead)}` : '');
+    $('#apTrend').className = dir > 0 ? 'good' : dir < 0 ? 'bad' : '';
+    $('#apChip').title = `Heading toward ${Math.round(s.target)}%.` + (why.down.length ? ` Holding you back: ${why.down.slice(0, 3).map(f => `${f.label} ${fmtSigned(f.overall)}`).join(', ')}.` : '') + (why.up.length ? ` Helping: ${why.up.slice(0, 3).map(f => `${f.label} ${fmtSigned(f.overall)}`).join(', ')}.` : '') + ' Click for details.';
+    // say why once when approval starts to slide (at most every few months)
+    if (dir < 0 && this.lastDir >= 0 && lead && G.month - (this.warnedAt ?? -99) >= 3) {
+      this.warnedAt = G.month;
+      notify(`Approval is slipping. The biggest worry is ${lead.label.toLowerCase()}${lead.info ? ` (${lead.info})` : ''}.`, 'bad');
+    }
+    this.lastDir = dir;
     const D = G.dark, forced = ruledByForce(), line = forced ? revoltLine() : G.need;
     $('#apFill').className = ap >= line ? 'good' : 'bad';
     $('#apNeed').style.left = line + '%';
@@ -285,7 +347,7 @@ const UI = {
     if (this.selected) this.renderInspect();
     else if (this.selCit && !R.agents.includes(this.selCit)) { this.selCit = null; $('#inspect').classList.remove('show'); }
   },
-  monthly() { this.renderPanel(); this.renderItems(); this.hud(); if (this.selCit) this.renderCitizen(false); },
+  monthly() { this.renderPanel(); this.renderItems(); this.hud(); if (this.selCit) this.renderCitizen(false); if (this.selFolk) this.renderFolk(); },
 
   // ---- side panels ----
   renderPanel() {
@@ -295,6 +357,7 @@ const UI = {
     if (this.tab === 'budget') this.bindBudget();
     if (this.tab === 'city') this.drawCharts();
     if (this.tab === 'record') this.bindDark();
+    this.bindFolk(p);
     p.querySelectorAll('[data-goto]').forEach(el => el.onclick = () => { const b = BMAP.get(+el.dataset.goto); if (b) { centerOn(b.x + b.w / 2, b.y + b.h / 2); this.select(b); } });
   },
   panel_requests() {
@@ -303,13 +366,72 @@ const UI = {
     if (ck) h += `<section class="card"><h3>Founding checklist</h3><ul class="check">${ck.map(c => `<li class="${c.done ? 'done' : ''}"><span class="box">${c.done ? '✓' : ''}</span>${c.t}</li>`).join('')}</ul></section>`;
     if (!G.petitions.length) h += `<p class="muted">No petitions right now.</p>`;
     for (const p of G.petitions) {
-      const def = PETITIONS.find(d => d.key === p.key), left = p.deadline - G.month, tot = def.months;
-      h += `<section class="card pet" data-goto="${p.anchor}">
-        <div class="pethead">${iconImg(def.icon, 'ico big')}<div><b>${esc(p.name)}</b><span class="muted"> asks:</span><div class="task">${def.task}</div></div></div>
+      const def = PETITIONS.find(d => d.key === p.key), left = p.deadline - nowM(), tot = def.months * PET_PACE;
+      const f = p.folk && folkById(p.folk);
+      const face = f ? `<button class="pface" data-folk="${f.id}" title="Open ${esc(f.name)}'s card">${folkFace(f, '')}</button>` : `<span class="pface"><img src="${personPortrait(makeLook(strHash(p.name), { age: 'adult' }))}" alt=""></span>`;
+      h += `<section class="card pet" data-goto="${p.anchor}" title="Click to see where ${esc(p.name.split(' ')[0])} lives">
+        <div class="pethead">${face}<div><b>${esc(p.name)}</b><span class="muted"> asks:</span>
+          ${f ? `<div class="muted small">${f.years} · ${esc(f.job)} · ${f.traits.map(t => TRAITS[t].name).join(', ')}</div>` : ''}
+          <div class="task">${iconImg(def.icon)} ${def.task}</div></div></div>
         <q>${def.text}</q>
-        <div class="due"><div class="bar"><i style="width:${left / tot * 100}%" class="${left <= 1 ? 'bad' : ''}"></i></div><span>${left} mo left</span></div></section>`;
+        <div class="due"><div class="bar"><i style="width:${clamp(left / tot, 0, 1) * 100}%" class="${left <= tot * 0.25 ? 'bad' : ''}"></i></div><span>${fmtDur(Math.max(0, left) * SEC_PER_MONTH)} left</span></div></section>`;
     }
+    h += `<section class="card board"><h3>${iconImg('people')} Notice board</h3><div id="board">${this.boardHTML()}</div></section>`;
+    this.boardNew = 0;
     return h;
+  },
+  boardHTML() {
+    if (!G.board || !G.board.length) return `<p class="muted small">Nothing pinned up yet. Once settlers move in, they'll have plenty to say.</p>`;
+    return G.board.slice(0, 14).map(p => {
+      const f = folkById(p.who); if (!f) return '';
+      return `<div class="post ${p.mood < 0 ? 'neg' : p.mood > 0 ? 'pos' : ''}"><button class="pface" data-folk="${f.id}" title="Open ${esc(f.name)}'s card">${folkFace(f, '')}</button>
+        <div><div class="ph"><b>${esc(f.name)}</b><span>${esc(p.when)}</span></div><p>${esc(p.text)}</p><span class="nods">${p.nods ? `${p.nods} nod${p.nods === 1 ? '' : 's'}` : 'no nods yet'}</span></div></div>`;
+    }).join('');
+  },
+  refreshBoard() {
+    const el = $('#board'); if (!el || this.tab !== 'requests') return;
+    el.innerHTML = this.boardHTML(); this.bindFolk(el); this.boardNew = 0;
+  },
+  bindFolk(root) {
+    root.querySelectorAll('[data-folk]').forEach(el => el.onclick = e => { e.stopPropagation(); const f = folkById(+el.dataset.folk); if (f) this.selectFolk(f); });
+  },
+  panel_folk() {
+    ensureFolk();
+    const here = folkHere(), gone = G.folk.filter(f => !f.here);
+    let h = `<section class="card"><h3>Townsfolk</h3><p class="muted small">The regulars of ${esc(G.cityName)}. They make requests, post on the notice board and remember whether you keep your word.</p>`;
+    if (!here.length) h += `<p class="muted">Nobody has settled yet. Build cottages and the first regulars will move in.</p>`;
+    for (const f of here) {
+      const tr = folkTrust(f);
+      h += `<button class="frow" data-folk="${f.id}">${folkFace(f, '')}<span class="fi"><b>${esc(f.name)}</b><span class="muted small">${f.years} · ${esc(f.job)}</span>
+        <span class="tchips">${f.traits.map(t => `<i title="${TRAITS[t].desc}">${TRAITS[t].name}</i>`).join('')}</span></span>
+        <span class="ftrust" title="Trust in you: ${tr}%"><em class="${tr >= 50 ? 'good' : 'bad'}" style="height:${tr}%"></em></span></button>`;
+    }
+    h += `</section>`;
+    if (gone.length) h += `<section class="card"><h3>Moved on</h3>${gone.slice(-8).reverse().map(f => `<button class="frow gone" data-folk="${f.id}">${folkFace(f, '')}<span class="fi"><b>${esc(f.name)}</b><span class="muted small">${f.gone === 'died' ? 'Passed away' : 'Moved away'}</span></span></button>`).join('')}</section>`;
+    return h;
+  },
+  selectFolk(f, agent) {
+    this.selected = null; this.selCit = null; this.selFolk = f; sfx('note');
+    this.renderFolk(); $('#inspect').classList.add('show');
+  },
+  renderFolk() {
+    const f = this.selFolk, el = $('#inspect'); if (!f) return;
+    const fac = FACTIONS.find(x => x.id === f.faction), tr = folkTrust(f), partner = f.partner && folkById(f.partner);
+    const walker = R.agents.find(a => a.folk === f.id);
+    const fam = [partner ? `Married to ${esc(partner.name)}${partner.here ? '' : partner.gone === 'died' ? ' (late)' : ''}` : 'Single', f.kids ? `${f.kids} child${f.kids > 1 ? 'ren' : ''}` : ''].filter(Boolean).join(' · ');
+    el.innerHTML = `<div class="ihead cit">${folkFace(f)}<div><b>${esc(f.name)}</b><div class="muted small">${f.years} years old · ${esc(f.job)}</div>
+        <div class="small">${f.here ? `Sides with the ${fac.name}` : f.gone === 'died' ? 'Passed away' : 'Moved away'}</div></div><button class="x" id="inspX" aria-label="Close">×</button></div>
+      <div class="tchips big">${f.traits.map(t => `<i title="${TRAITS[t].desc}">${TRAITS[t].name}</i>`).join('')}</div>
+      <p class="muted small">${f.traits.map(t => TRAITS[t].desc).join(' ')}</p>
+      <q class="thought">${esc(f.story)}</q>
+      ${f.here ? `<div class="row"><span>Trust in you</span><b class="${tr >= 50 ? 'good' : 'bad'}">${tr}%</b></div><div class="moodbar"><i class="${tr >= 50 ? 'good' : 'bad'}" style="width:${tr}%"></i></div>` : ''}
+      <div class="row"><span>Promises to them</span><b>${f.kept + f.broken ? `kept ${f.kept} of ${f.kept + f.broken}` : 'none yet'}</b></div>
+      <div class="row"><span>Family</span><b>${fam}</b></div>
+      <ul class="life">${f.life.slice(0, 5).map(l => `<li>${esc(l)}</li>`).join('')}</ul>
+      ${f.here ? `<div class="btnrow"><button class="btn" id="fHome">Show home</button>${walker ? `<button class="btn" id="fWalk">Out walking: find</button>` : ''}</div>` : ''}`;
+    $('#inspX').onclick = () => { this.selFolk = null; el.classList.remove('show'); };
+    const hb = $('#fHome'); if (hb) hb.onclick = () => { const b = BMAP.get(f.home); if (b) centerOn(b.x + b.w / 2, b.y + b.h / 2); };
+    const wb = $('#fWalk'); if (wb) wb.onclick = () => { const a = R.agents.find(x => x.folk === f.id); if (a) centerOn(a.x / T, a.y / T); };
   },
   checklist() {
     if (G.month > 14 && S.pop > 40) return null;
@@ -334,9 +456,15 @@ const UI = {
         <div class="fbar"><i class="${v >= G.need ? 'good' : 'bad'}" style="width:${v}%"></i><em style="left:${G.need}%"></em></div>
         <small class="muted">Cares about ${f.cares} · ${d > 1 ? `▲ heading to ${t}%` : d < -1 ? `▼ heading to ${t}%` : 'steady'}</small></div>`;
     }).join('');
+    const why = approvalWhy(), d = tg - ap;
+    const row = f => `<li><span class="wl">${esc(f.label)}${f.info ? `<small>${esc(f.info)}</small>` : ''}${FACTOR_FIX[f.key] && f.overall < 0 ? `<small class="fix">${esc(FACTOR_FIX[f.key])}</small>` : ''}</span><b class="${f.overall >= 0 ? 'good' : 'bad'}">${fmtSigned(f.overall)}</b></li>`;
+    const whyCard = `<section class="card why"><h3>${d < -1 ? 'Why you are slipping' : d > 1 ? 'Why you are gaining' : 'Why it is steady'}</h3>
+      <p class="small muted">Approval drifts toward ${tg}%: 50% plus everything below.</p>
+      ${why.down.length ? `<h4>Holding you back</h4><ul class="whyl">${why.down.slice(0, 4).map(row).join('')}</ul>` : ''}
+      ${why.up.length ? `<h4>Helping you</h4><ul class="whyl">${why.up.slice(0, 3).map(row).join('')}</ul>` : ''}</section>`;
     return `<section class="card"><div class="bigrow"><div><div class="big ${ap >= G.need ? 'good' : 'bad'}">${ap}%</div><div class="muted">favour you today</div></div>
       <div class="r"><div class="mid">${tg}%</div><div class="muted">heading toward</div></div><div class="r"><div class="mid">${G.need}%</div><div class="muted">needed to win</div></div></div>
-</section>
+</section>${whyCard}
       <section class="card"><h3>Who supports you</h3>${fac}</section>
       <section class="card"><h3>What citizens think</h3><div class="factors">${S.factors.map(f => `<div class="fac" title="${FACTIONS.map(fa => `${fa.name} ${fmtSigned(f.by[fa.id])}`).join(' · ')}"><span class="fl">${esc(f.label)}<small>${esc(f.info || '')}</small></span><span class="fb"><i class="${f.overall >= 0 ? 'pos' : 'neg'}" style="width:${Math.min(50, Math.abs(f.overall) / max * 50)}%"></i></span><span class="fv ${f.overall >= 0 ? 'good' : 'bad'}">${fmtSigned(f.overall)}</span></div>`).join('')}</div>
 </section>`;
@@ -450,7 +578,7 @@ const UI = {
   },
 
   // ---- citizen card ----
-  selectCitizen(a) { this.selected = null; this.selCit = a; a.thought = null; this.renderCitizen(true); $('#inspect').classList.add('show'); sfx('note'); },
+  selectCitizen(a) { if (a.folk && folkById(a.folk)) return this.selectFolk(folkById(a.folk), a); this.selFolk = null; this.selected = null; this.selCit = a; a.thought = null; this.renderCitizen(true); $('#inspect').classList.add('show'); sfx('note'); },
   renderCitizen(fresh) {
     const a = this.selCit, el = $('#inspect'); if (!a) return;
     const L = a.spr.look, fac = FACTIONS.find(f => f.id === a.faction);
@@ -467,14 +595,18 @@ const UI = {
   },
 
   // ---- inspector ----
-  select(b) { this.selected = b; this.selCit = null; const el = $('#inspect'); if (!b) { el.classList.remove('show'); return; } this.renderInspect(); el.classList.add('show'); },
+  select(b) { this.selected = b; this.selCit = null; this.selFolk = null; const el = $('#inspect'); if (!b) { el.classList.remove('show'); return; } this.renderInspect(); el.classList.add('show'); },
+  buildState(b) {
+    if (b.waiting) { const n = builderCount(); return `Waiting for a builder (${n} of ${n} busy)`; }
+    return `${Math.floor(b.prog * 100)}% · ${fmtDur(buildLeft(b) / Math.max(1, this.speed || 1))} left`;
+  },
   renderInspect() {
     const b = this.selected, el = $('#inspect');
     if (!b || !G.buildings.includes(b)) { el.classList.remove('show'); this.selected = null; return; }
     const d = BUILD[b.type], lines = [];
-    if (b.prog < 1) {
-      lines.push(`<div class="row"><span>Under construction</span><b>${Math.round(b.prog * 100)}%</b></div>`);
-      if (b.shift) { const on = b.shift === shiftNow(); lines.push(`<div class="row"><span>${CREW[b.shift].icon} ${CREW[b.shift].name}</span><b class="${on ? 'good' : 'muted'}">${on ? 'Working now' : `Starts in ${untilShift(b.shift)}h`}</b></div>`); }
+    if (b.prog < 1 && b.type !== 'rubble') {
+      lines.push(`<div class="row"><span>Under construction</span><b id="bProg">${this.buildState(b)}</b></div>`);
+      if (b.shift) lines.push(`<div class="row"><span>${CREW[b.shift].icon} ${CREW[b.shift].name}</span><b class="muted">${b.shift === 'night' ? 'costs more, noisy' : 'standard rate'}</b></div>`);
     }
     if (b.burn > 0) lines.push(`<div class="row bad"><span>ON FIRE</span><b>${b.burn} days until lost</b></div>`);
     if (b.type !== 'rubble') lines.push(`<div class="row"><span>Road link</span><b class="${b.conn ? 'good' : 'bad'}">${b.conn ? 'Connected' : 'Not connected'}</b></div>`);
@@ -488,10 +620,14 @@ const UI = {
     if (d.water) lines.push(`<div class="row"><span>Water</span><b>+${d.water}</b></div>`);
     if (d.power < 0) lines.push(`<div class="row"><span>Power</span><b>+${-d.power}</b></div>`);
     if (d.radius) lines.push(`<div class="row"><span>Reach</span><b>${d.radius} tiles</b></div>`);
-    if (d.upkeep) lines.push(`<div class="row"><span>Upkeep</span><b>${fmtMoney(d.upkeep)}/mo</b></div>`);
+    if (d.tourism) lines.push(`<div class="row"><span>Visitors</span><b>about ${fmtMoney(d.tourism * G.taxes.com / 100 * 1.5 * ECON_K)}/mo</b></div>`);
+    if (d.wealth) lines.push(`<div class="row"><span>Home tax</span><b>${d.wealth}× a cottage</b></div>`);
+    if (d.upkeep) lines.push(`<div class="row"><span>Upkeep</span><b>${fmtMoney(d.upkeep * ECON_K)}/mo</b></div>`);
     el.innerHTML = `<div class="ihead"><img src="${thumb(b.type === 'rubble' ? 'road' : b.type)}" alt=""><div><b>${b.type === 'house' && b.level > 1 ? 'Townhouse' : d.name}</b><div class="muted small">${d.desc}</div></div><button class="x" id="inspX" aria-label="Close">×</button></div>${lines.join('')}
+      ${ROTATES.has(b.type) ? `<button class="btn" id="turn" title="Q and E also turn the selected building">Turn ↻ <span class="muted">faces ${FACE_WORD[b.face | 0]}</span></button>` : ''}
       ${b.type !== 'townhall' ? `<button class="btn danger" id="demo">${b.type === 'rubble' ? `Clear ruins (${fmtMoney(40 * b.w * b.h)})` : 'Demolish'}</button>` : ''}`;
     $('#inspX').onclick = () => this.select(null);
+    const tb = $('#turn'); if (tb) tb.onclick = () => this.turnBy(1);
     const dm = $('#demo'); if (dm) dm.onclick = () => { if (b.res > 0 && !dm.dataset.sure) { dm.dataset.sure = 1; dm.textContent = `Evict ${b.res} residents and demolish?`; return; } bulldozeAt(b.x, b.y); recompute(); this.select(null); };
   },
 
@@ -538,10 +674,11 @@ const UI = {
       document.querySelectorAll('.choice').forEach(btn => btn.onclick = () => {
         const i = +btn.dataset.i, c = d.choices[i];
         G.decided[d.id] = G.month;
-        if (!d.chain) G.nextDecision = G.month + rndi(3, 5);
+        if (!d.chain) G.nextDecision = nowM() + rnd(DECISION_GAP[0], DECISION_GAP[1]);
         (G.choices = G.choices || []).push({ m: G.month, title: d.title, label: c.label });
         log(`${d.title}: ${c.label}`, 'info');
         applyEffects(fxs[i]);
+        folkDecision(d, c, fxs[i]);
         if (G.gameOver) return;
         recompute(); this.close();
       });
@@ -619,7 +756,8 @@ const UI = {
         <li><b>Day or night.</b> Crews work when you order them. By day, work beside busy roads means detours and angry commuters; at night it costs more and keeps neighbours awake.</li>
         <li><b>Nightlife</b> unlocks as the city grows. Saloons and clubs must stay away from schools, and too many feed organised crime.</li>
         <li><b>Darker roads</b> exist. Hard-line choices build Authority, and the Republic watches. The Record tab shows where you stand.</li></ul>
-        <p class="small"><b>Keys:</b> WASD or arrows pan · scroll or +/− zoom · Space pause · 1/2/3 speed · R road · B bulldoze · Esc cancel</p>
+        <p class="small"><b>Keys:</b> WASD or arrows pan · scroll or +/− zoom · Space pause · 1/2/3 speed · R road · B bulldoze · Q/E turn a building · Esc cancel</p>
+        <p class="small"><b>Facing:</b> new buildings turn their front door to the road beside them. Press Q or E while placing (or use the Faces button) to choose a side yourself, or select a finished building and press Turn.</p>
         <div class="btnrow"><button class="btn primary" id="ok">Back to the city</button><button class="btn" id="replay">Replay tutorial</button></div>`, '');
       $('#ok').onclick = () => this.close();
       $('#replay').onclick = () => { this.close(); Tut.start(); };
@@ -629,8 +767,13 @@ const UI = {
   // ---- placement preview ----
   placeTarget() {
     if (!this.hover) return null;
-    const d = BUILD[this.buildType];
-    return { x: this.hover.x - Math.floor((d.w - 1) / 2), y: this.hover.y - Math.floor((d.h - 1) / 2) };
+    const t = this.buildType;
+    const at = face => { const dm = faceDims(t, face); return { x: this.hover.x - Math.floor((dm.w - 1) / 2), y: this.hover.y - Math.floor((dm.h - 1) / 2), w: dm.w, h: dm.h, face }; };
+    if (!ROTATES.has(t)) return at(0);
+    if (this.rot != null) return at(this.rot);
+    // auto: the first side (south, east, west, north) with a road at the front door; linked roads first
+    for (const live of [true, false]) for (const f of FACE_ORDER) { const r = at(f); if (world.sideRoad(r.x, r.y, r.w, r.h, f, live)) return Object.assign(r, { auto: true }); }
+    return Object.assign(at(0), { auto: true });
   },
   roadPath(a, b) {
     const pts = [];
@@ -659,18 +802,25 @@ const UI = {
       return;
     }
     if (this.tool === 'build') {
-      const d = BUILD[this.buildType], p = this.placeTarget(), f = world.footprintOK(this.buildType, p.x, p.y);
+      const d0 = BUILD[this.buildType], p = this.placeTarget(), d = Object.assign({}, d0, { w: p.w, h: p.h }), f = world.footprintOK(this.buildType, p.x, p.y, p.face);
       const cost = crewCost(this.buildType, p.x, p.y, f).cost, ok = f.ok && cost <= G.money;
-      const sp = spriteFor({ type: this.buildType, variant: 1, prog: 1, level: 1, w: d.w, h: d.h });
+      const sp = spriteFor({ type: this.buildType, variant: 1, prog: 1, level: 1, w: d.w, h: d.h, face: p.face });
       ctx.fillStyle = ok ? 'rgba(120,240,140,0.35)' : 'rgba(240,70,50,0.45)';
       ctx.fillRect(p.x * T, p.y * T, d.w * T, d.h * T);
       ctx.globalAlpha = 0.7; ctx.drawImage(sp.img, p.x * T, p.y * T - sp.up); ctx.globalAlpha = 1;
+      if (ROTATES.has(this.buildType)) {
+        // a small arrow just outside the front door
+        const cx = (p.x + d.w / 2) * T, cy = (p.y + d.h / 2) * T, dx = [0, 1, 0, -1][p.face], dy = [1, 0, -1, 0][p.face];
+        const ax = cx + dx * (d.w * T / 2 + 5), ay = cy + dy * (d.h * T / 2 + 5), s = 4;
+        ctx.fillStyle = '#fff3b0'; ctx.strokeStyle = '#2a1c12'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(ax + dx * s, ay + dy * s); ctx.lineTo(ax - dx * s + dy * s, ay - dy * s + dx * s); ctx.lineTo(ax - dx * s - dy * s, ay - dy * s - dx * s); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
       if (d.radius) {
         ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2 * z; ctx.setLineDash([4, 3]);
         ctx.beginPath(); ctx.arc((p.x + d.w / 2) * T, (p.y + d.h / 2) * T, d.radius * T, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       }
       const t = world.touchesRoad({ x: p.x, y: p.y, w: d.w, h: d.h });
-      const zb = zoningBlock(this.buildType, p.x, p.y);
+      const zb = zoningBlock(this.buildType, p.x, p.y, p.face);
       if (d.zone) {
         // show the no-go areas around schools and other protected buildings
         ctx.lineWidth = 1.5 * z; ctx.setLineDash([3, 3]);
@@ -683,7 +833,7 @@ const UI = {
         ctx.setLineDash([]);
         if (zb) { ctx.fillStyle = 'rgba(240,70,50,0.45)'; ctx.fillRect(p.x * T, p.y * T, d.w * T, d.h * T); }
       }
-      this.cursorText = `${d.name} · ${fmtMoney(cost)}${f.clear ? ' incl. clearing' : ''}${!f.ok ? ' · ' + f.reason : zb ? ' · ' + zb : cost > G.money ? ' · not enough money' : !t.conn ? ' · needs a linked road' : ' · ' + this.crewNote([{ x: p.x, y: p.y, w: d.w, h: d.h }], nextToLiveRoad(p.x, p.y, d.w, d.h) ? 1 : 0, true)}`;
+      this.cursorText = `${d.name}${ROTATES.has(this.buildType) ? ` ${FACE_ARROW[p.face]}${p.auto ? '' : ' (Q/E)'}` : ''} · ${fmtMoney(cost)}${f.clear ? ' incl. clearing' : ''} · ${fmtDur(buildSec(this.buildType))}${!f.ok ? ' · ' + f.reason : zb ? ' · ' + zb : cost > G.money ? ' · not enough money' : !t.conn ? ' · needs a linked road' : ' · ' + this.crewNote([{ x: p.x, y: p.y, w: d.w, h: d.h }], nextToLiveRoad(p.x, p.y, d.w, d.h) ? 1 : 0, true)}`;
       return;
     }
     if (this.tool === 'bulldoze') {
@@ -724,7 +874,7 @@ const UI = {
       else if (this.tool === 'bulldoze') this.drag = { start: t };
       else if (this.tool === 'build') {
         const p = this.placeTarget();
-        if (tryBuild(this.buildType, p.x, p.y)) { recompute(); this.hud(); if (BUILD[this.buildType].cat === 'services') this.renderPanel(); }
+        if (tryBuild(this.buildType, p.x, p.y, false, p.face)) { recompute(); this.hud(); if (BUILD[this.buildType].cat === 'services') this.renderPanel(); }
         this.drag = { paint: true, last: p };
       }
     });
@@ -783,6 +933,8 @@ const UI = {
       if (k === ' ') { e.preventDefault(); if (this.speed) { this.prevSpeed = this.speed; this.setSpeed(0); } else this.setSpeed(this.prevSpeed || 1); }
       else if (k === '1' || k === '2' || k === '3') this.setSpeed([1, 2, 4][+k - 1]);
       else if (k === 'Escape') { this.setTool('select'); this.select(null); }
+      else if (k === 'q' || k === 'Q') this.turnBy(-1);
+      else if (k === 'e' || k === 'E') this.turnBy(1);
       else if (k === 'b' || k === 'B') this.setTool('bulldoze');
       else if (k === 'r' || k === 'R') this.setTool('build', 'road');
       else if (k === '+' || k === '=') setZoom(R.zoom + 1);
