@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Newfound: Mayor of the Frontier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="City map"></canvas>
+
+<header id="hud">
+  <div class="crest">
+    <div class="nm"><span id="cityName">New Harrow</span><span id="term" class="pill">Term 1</span></div>
+    <div class="date"><span id="date">Jan · Year 1</span><span id="clock" class="clock" title="Time of day. Crews only work during their shift.">06:00</span><div class="daytrack"><i id="dayBar"></i></div></div>
+  </div>
+  <div class="chips">
+    <div class="chip"><small>Treasury</small><b id="money">$0</b><span id="net">+$0/mo</span></div>
+    <div class="chip"><small>Citizens</small><b id="pop">0</b><span id="popSub" class="sub">0 homes</span></div>
+    <div class="chip wide"><small>Approval</small><b id="apv">0%</b><div class="apbar"><i id="apFill"></i><em id="apNeed"></em></div><span id="apTrend">steady</span></div>
+    <div class="chip elect"><small>Next election</small><span id="elect"></span></div>
+    <div class="chip darkchip" id="darkChip" hidden title="How closely the Frontier Republic is watching you"><small>The Republic</small><b id="darkVal">0%</b><div class="darkbar"><i id="darkFill"></i></div><span id="darkSub" class="sub"></span></div>
+  </div>
+  <div class="ctl">
+    <div id="speed" role="group" aria-label="Game speed">
+      <button data-s="0" title="Pause (Space)" aria-label="Pause">❚❚</button><button data-s="1" class="on" title="Normal speed (1)">1×</button><button data-s="2" title="Fast (2)">2×</button><button data-s="4" title="Fastest (3)">4×</button>
+    </div>
+    <button id="soundBtn" class="sq" title="Sound on/off" aria-label="Toggle sound">♪</button>
+    <button id="helpBtn" class="sq" title="How to play" aria-label="How to play">?</button>
+    <button id="panelToggle" class="sq" title="Show or hide the side panel" aria-label="Toggle panel">☰<span id="reqBadge" class="badge"></span></button>
+  </div>
+</header>
+
+<aside id="side">
+  <nav id="tabs">
+    <button data-t="requests" class="on">Requests</button><button data-t="approval">Approval</button><button data-t="budget">Budget</button><button data-t="city">City</button><button data-t="record">Record</button>
+  </nav>
+  <div id="panel"></div>
+</aside>
+
+<div id="mapctl">
+  <button id="ovBtn" title="Cycle map views: coverage, pollution, road links"><span>Map view</span></button>
+  <button id="zoomOut" class="sq" aria-label="Zoom out">−</button><button id="zoomIn" class="sq" aria-label="Zoom in">+</button>
+</div>
+
+<div id="inspect"></div>
+<div id="toasts" aria-live="polite"></div>
+
+<footer id="dock">
+  <div id="cats"></div>
+  <div id="items"></div>
+</footer>
+
+<div id="tip"></div>
+<div id="ctext"></div>
+<div id="modal"><div id="modalCard" class="mcard" role="dialog" aria-modal="true"></div></div>
+
+<script src="js/util.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/data.js"></script>
+<script src="js/world.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/dark.js"></script>
+<script src="js/time.js"></script>
+<script src="js/borders.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/tutorial.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
