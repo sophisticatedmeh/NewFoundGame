@@ -291,7 +291,7 @@ const UI = {
     if (!G) return;
     const s = S;
     $('#cityName').textContent = G.cityName;
-    $('#date').textContent = `${MONTHS[G.month % 12]} · Year ${Math.floor(G.month / 12) + 1}`;
+    $('#date').textContent = dateText();
     $('#dayBar').style.width = (monthFrac() * 100) + '%';
     Tut.tick();
     const ck = $('#clock'); ck.textContent = clockText(); ck.classList.toggle('night', isNightHour(hourNow()));
@@ -608,7 +608,7 @@ const UI = {
       lines.push(`<div class="row"><span>Under construction</span><b id="bProg">${this.buildState(b)}</b></div>`);
       if (b.shift) lines.push(`<div class="row"><span>${CREW[b.shift].icon} ${CREW[b.shift].name}</span><b class="muted">${b.shift === 'night' ? 'costs more, noisy' : 'standard rate'}</b></div>`);
     }
-    if (b.burn > 0) lines.push(`<div class="row bad"><span>ON FIRE</span><b>${b.burn} days until lost</b></div>`);
+    if (b.burn > 0) lines.push(`<div class="row bad"><span>ON FIRE</span><b>${fmtDur(b.burn * TICK_SEC)} until lost</b></div>`);
     if (b.type !== 'rubble') lines.push(`<div class="row"><span>Road link</span><b class="${b.conn ? 'good' : 'bad'}">${b.conn ? 'Connected' : 'Not connected'}</b></div>`);
     if (d.cap) {
       lines.push(`<div class="row"><span>Residents</span><b>${b.res} / ${b.cap || d.cap}</b></div>`);
@@ -682,6 +682,20 @@ const UI = {
         if (G.gameOver) return;
         recompute(); this.close();
       });
+    });
+  },
+  queueMilestone(m) {
+    const fresh = Object.keys(BUILD).filter(t => BUILD[t].unlock && BUILD[t].unlock.pop === m.pop);
+    const extra = BUILDER_POP.includes(m.pop);
+    this.enqueue(() => {
+      sfx('good');
+      this.card(`<div class="kicker">${iconImg('crown', 'ico big')} Milestone</div><h2>${esc(G.cityName)} is now a ${esc(m.name)}</h2>
+        <p>${m.pop} people call it home. ${esc(m.blurb)}</p>
+        <ul class="mile">${fresh.map(t => `<li>${iconImg(BUILD[t].icon)}<b>${esc(BUILD[t].name)}</b><span>${esc(CATS.find(c => c.id === BUILD[t].cat).name)}${BUILD[t].unlock.edu ? ` · needs ${Math.round(BUILD[t].unlock.edu * 100)}% school coverage` : ''}</span></li>`).join('')}
+        ${extra ? `<li>${iconImg('people')}<b>Another builder</b><span>One more site can go up at once</span></li>` : ''}
+        <li>${iconImg('coin')}<b>${fmtMoney(m.grant)}</b><span>Grant from the Ministry</span></li></ul>
+        <button class="btn primary" id="ok">Onward</button>`);
+      $('#ok').onclick = () => this.close();
     });
   },
   queueNews(title, text, kind) {

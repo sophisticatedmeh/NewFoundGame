@@ -55,7 +55,7 @@ const folkLook = f => makeLook(f.seed, { age: f.old ? 'old' : 'adult', fem: f.fe
 function folkSprite(f) { return FOLK_SPR[f.id] || (FOLK_SPR[f.id] = personSprite(folkLook(f))); }
 const folkFace = (f, cls = 'face') => `<img class="${cls}" src="${personPortrait(folkLook(f))}" alt="">`;
 const first = f => f.name.split(' ')[0];
-function dateLabel() { return `${MONTHS[G.month % 12]} ${G.day + 1}, Year ${Math.floor(G.month / 12) + 1}`; }
+function dateLabel() { return `${MONTHS[G.month % 12]} ${calDay()}, Year ${Math.floor(G.month / 12) + 1}`; }
 function folkTrust(f) {
   const bias = f.traits.reduce((a, t) => a + (TRAITS[t].bias || 0), 0);
   return clamp(Math.round((G.fap[f.faction] || 50) + bias + f.mem), 0, 100);

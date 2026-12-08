@@ -14,7 +14,7 @@ function newGame(cityName) {
     taxes: { res: 9, com: 9, ind: 9 }, funding: { health: 100, education: 100, safety: 100, leisure: 100 },
     approval: 58, fap: { workers: 58, families: 58, business: 58, greens: 58 }, integrity: 60, modifiers: [], flags: {}, petitions: [], petCool: {}, decided: {}, nextDecision: FIRST_DECISION,
     pending: [], scandals: [], loans: [], buildings: [], nextId: 1, history: [], log: [], negMonths: 0,
-    campaign: null, opponent: null, peakPop: 0, camp: 0, ledger: { income: [], expense: [], net: 0 }, gameOver: null, upgradedOnce: false, elections: [],
+    campaign: null, opponent: null, peakPop: 0, mile: 0, camp: 0, ledger: { income: [], expense: [], net: 0 }, gameOver: null, upgradedOnce: false, elections: [],
     dark: newDark(), works: [], cw: { traffic: 0, noise: 0 },
   };
   addMod({ label: 'Honeymoon period', approval: 8, months: 8, decay: true });
@@ -138,7 +138,7 @@ function bulldozeAt(x, y) {
 function unlocked(type) {
   const u = BUILD[type].unlock;
   if (!u) return { ok: true };
-  if (u.pop && G.peakPop < u.pop) return { ok: false, why: `Unlocks at ${u.pop} citizens` };
+  if (u.pop && G.peakPop < u.pop) { const m = MILESTONES.find(x => x.pop >= u.pop); return { ok: false, why: `Unlocks when the town becomes a ${m ? m.name : 'bigger town'} (${u.pop} citizens)` }; }
   if (u.edu && (S.cov.education || 0) < u.edu) return { ok: false, why: `Needs ${Math.round(u.edu * 100)}% school coverage` };
   if (u.authority && G.dark.authority < u.authority && !G.dark.seceded) return { ok: false, why: `Needs Authority ${u.authority}+ (you have ${Math.round(G.dark.authority)}). Hard-line choices raise it.` };
   return { ok: true };
@@ -371,8 +371,8 @@ function dayTick() {
   }
   crewDay();
   dailyTick();
-  if (G.day >= DAYS_PER_MONTH) { G.day = 0; monthTick(); }
-  else if (playing) saveGame(); // months are long now: keep the save fresh every game day (2 real minutes at 1x)
+  if (G.day >= TICKS_PER_MONTH) { G.day = 0; monthTick(); }
+  else if (playing) saveGame(); // months are long now: keep the save fresh every tick (2 real minutes at 1x)
 }
 function destroyByFire(b) {
   notify(`The ${BUILD[b.type].name} burned down! ${b.res ? b.res + ' people lost their homes.' : ''}`, 'bad');
@@ -382,19 +382,23 @@ function destroyByFire(b) {
   addMod({ label: 'Fire tragedy', approval: -3, months: 6, decay: true });
   dirty = true;
 }
-// A month lasts a real hour, so the city lives day to day: each game day (2 real minutes at 1x)
+// A month lasts a real hour, so the city lives tick by tick: each tick (2 real minutes at 1x)
 // pays a 30th of the month's budget, brings settlers off the train, and moves opinion a little.
-// tell the mayor when a growing town opens up a new building
+// Growth comes in milestones, like Cities: Skylines: a handful of big moments instead of a trickle of unlocks.
+// Each one opens a batch of buildings, may add a builder, and brings a Ministry grant.
 function announceUnlocks() {
-  const first = !G.unlockSeen; if (first) G.unlockSeen = {};
-  const fresh = [];
-  for (const t in BUILD) { const u = BUILD[t].unlock; if (!u || !u.pop || G.unlockSeen[t] || G.peakPop < u.pop) continue; G.unlockSeen[t] = 1; if (!first) fresh.push(t); }
-  if (fresh.length) { notify(`New to build: ${fresh.map(t => `${BUILD[t].name} (${CATS.find(c => c.id === BUILD[t].cat).name})`).join(', ')}`, 'good'); UI.renderItems(); }
+  if (G.mile == null) G.mile = MILESTONES.filter(m => G.peakPop >= m.pop).length; // older saves: no fanfare for the past
+  while (G.mile < MILESTONES.length && G.peakPop >= MILESTONES[G.mile].pop) {
+    const m = MILESTONES[G.mile++];
+    G.money += m.grant;
+    log(`${G.cityName} became a ${m.name}: ${fmtMoney(m.grant)} grant`, 'good');
+    UI.queueMilestone(m); UI.renderItems();
+  }
 }
 function dailyTick() {
   migrate(); dirty = true;
   recompute();
-  const share = 1 / DAYS_PER_MONTH;
+  const share = 1 / TICKS_PER_MONTH;
   G.money += S.net * share;
   const k = 1 - Math.pow(1 - MONTHLY_DRIFT, share);
   for (const fa of FACTIONS) G.fap[fa.id] = clamp(G.fap[fa.id] + (S.ftarget[fa.id] - G.fap[fa.id]) * k, 0, 100);
@@ -405,7 +409,7 @@ function dailyTick() {
   checkPetitions(false);
   // a council decision every half hour or so, never on top of an election
   const electionNear = !ruledByForce() && (G.monthsLeft <= 3 || G.campaign);
-  if (!G.gameOver && !UI.modalOpen && nowM() >= G.nextDecision && !electionNear) {
+  if (!G.gameOver && !UI.modalOpen && nowM() >= G.nextDecision && !electionNear && !isNightHour(hourNow())) {
     const d = pickDecision();
     if (d) UI.queueDecision(d); else G.nextDecision = nowM() + 0.2;
   }
@@ -422,9 +426,9 @@ function dailyTick() {
 }
 const FIRST_DECISION = 0.35;  // months (21 real minutes at 1x) before the council's first big question
 const DECISION_GAP = [0.4, 0.65]; // months between decisions (24–39 minutes)
-const PET_PACE = 0.15;        // petition deadlines and cooldowns, in months, are this share of their listed months
+const PET_PACE = 0.45;        // petition deadlines and cooldowns, in months, are this share of their listed months (2–4 hours: no rush)
 const MONTHLY_DRIFT = 0.3; // share of the gap between today's approval and its target closed over a month
-const SETTLE_RATE = 0.45;  // share of free homes filled per day by an eager city
+const SETTLE_RATE = 0.2;   // share of free homes filled per tick by an eager city: settlers trickle in, they don't flood
 function migrate() {
   recompute();
   const houses = S.houses.filter(h => h.active);
@@ -511,14 +515,14 @@ function checkPetitions(initial) {
       folkPromise(p, true, def);
     } else if (nowM() >= p.deadline) {
       G.petitions.splice(G.petitions.indexOf(p), 1);
-      addMod({ label: `Ignored: ${def.task.toLowerCase()}`, approval: -6, months: 12, decay: true });
+      addMod({ label: `Ignored: ${def.task.toLowerCase()}`, approval: -4, months: 12, decay: true });
       G.petCool[p.key] = nowM() + 6 * PET_PACE;
       notify(`You ignored ${p.name}'s petition: "${def.task}". Favour is down.`, 'bad');
       folkPromise(p, false, def);
     }
   }
   if (G.petitions.length >= 3) return;
-  if (!initial && Math.random() < 0.8) return; // checked daily: a new petition every ten minutes or so
+  if (!initial && (isNightHour(hourNow()) || Math.random() < 0.88)) return; // by day only: a new request every half hour or so
   const cand = PETITIONS.filter(d => !G.petitions.some(p => p.key === d.key) && (G.petCool[d.key] || 0) <= nowM() && d.cond(S));
   if (!cand.length) return;
   const def = cand[0];

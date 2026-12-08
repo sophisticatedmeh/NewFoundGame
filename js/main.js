@@ -39,8 +39,7 @@ function frame(now) {
     if (running) {
       acc += dt * UI.speed;
       advanceConstruction(dt * UI.speed);
-      const dayLen = SEC_PER_MONTH / DAYS_PER_MONTH;
-      while (acc >= dayLen) { acc -= dayLen; dayTick(); if (UI.modalOpen || G.gameOver) { acc = 0; break; } }
+      while (acc >= TICK_SEC) { acc -= TICK_SEC; dayTick(); if (UI.modalOpen || G.gameOver) { acc = 0; break; } }
     }
     if (dirty) recompute();
     updateAgents(running ? dt * (0.6 + 0.4 * UI.speed) : 0);

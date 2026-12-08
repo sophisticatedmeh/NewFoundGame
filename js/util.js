@@ -2,8 +2,10 @@
 // ---------- Shared constants & helpers ----------
 const T = 16;              // native pixels per tile
 const MAP_W = 80, MAP_H = 80;
-const DAYS_PER_MONTH = 30;
 const SEC_PER_MONTH = 3600;  // real seconds per in-game month at 1x: one real hour (a 2-year term ~ 24 hours of play)
+const DAYS_PER_MONTH = 4;    // calendar days, Stardew-style: each is a full sunrise to sunrise of 15 real minutes at 1x
+const TICKS_PER_MONTH = 30;  // the city's quiet bookkeeping (money, settlers, moods) runs every 2 real minutes at 1x
+const TICK_SEC = SEC_PER_MONTH / TICKS_PER_MONTH;
 const TERM_MONTHS = 24;
 const THRESHOLDS = [50, 60, 68, 75, 81, 86, 90, 93, 95];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

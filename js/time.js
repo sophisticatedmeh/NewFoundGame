@@ -1,9 +1,10 @@
 'use strict';
 // ---------- Day and night, and the construction crews that work by them ----------
-// A month lasts a real hour at 1x, and the sun goes round six times in it: 5 minutes of day, then 5 of night.
+// A month lasts a real hour at 1x and holds four calendar days. Each day is one turn of the sun, 15 minutes
+// at 1x (Stardew Valley's is about 14): 7.5 minutes of daylight, then 7.5 of night.
 // Day 06:00–18:00 and night 18:00–06:00 are equal halves.
 const DAY_START = 6, NIGHT_START = 18;
-const CYCLE_SEC = 600;       // real seconds for a full day and night at 1x: 5 minutes of each
+const CYCLE_SEC = SEC_PER_MONTH / DAYS_PER_MONTH; // real seconds for a full day and night at 1x: 900
 const CYCLE_MONTHS = CYCLE_SEC / SEC_PER_MONTH;
 const NIGHT_PREMIUM = 0.4;   // night crews earn 40% more
 const DETOUR_FEE = 10;       // flaggers and signs for each tile of daytime work beside a live road
@@ -23,12 +24,15 @@ function rebuildWorks() { world.rw.fill(0); for (const w of G.works) world.rw[wo
 // ---- the clock ----
 // how far through the current month we are (drives the month bar)
 // months since the founding, counting today's share of this month
-function nowM() { return G ? G.month + G.day / DAYS_PER_MONTH : 0; }
+function nowM() { return G ? G.month + G.day / TICKS_PER_MONTH : 0; }
 function monthFrac() {
   if (!G) return 0;
-  const part = typeof acc === 'number' ? acc / (SEC_PER_MONTH / DAYS_PER_MONTH) : 0;
-  return clamp((G.day + clamp(part, 0, 0.999)) / DAYS_PER_MONTH, 0, 1);
+  const part = typeof acc === 'number' ? acc / TICK_SEC : 0;
+  return clamp((G.day + clamp(part, 0, 0.999)) / TICKS_PER_MONTH, 0, 1);
 }
+// today's date on the calendar: the day of the month, 1 to 4
+function calDay() { return Math.min(DAYS_PER_MONTH, Math.floor(monthFrac() * DAYS_PER_MONTH) + 1); }
+function dateText() { return `${MONTHS[G.month % 12]} ${calDay()} · Year ${Math.floor(G.month / 12) + 1}`; }
 // how far through the current day/night cycle we are, 0 = dawn
 function dayFrac() {
   if (!G) return 0.3;
@@ -41,7 +45,7 @@ const hourNow = () => hourAt(dayFrac());
 const isNightHour = h => h >= NIGHT_START || h < DAY_START;
 const shiftAtHour = h => isNightHour(h) ? 'night' : 'day';
 const shiftNow = () => shiftAtHour(hourNow());
-const shiftOnDay = d => shiftAtHour(hourAt(cycleAt(G.month + d / DAYS_PER_MONTH)));
+const shiftOnDay = d => shiftAtHour(hourAt(cycleAt(G.month + d / TICKS_PER_MONTH)));
 function clockText() { const h = hourNow(); return `${isNightHour(h) ? CREW.night.icon : CREW.day.icon} ${String(Math.floor(h)).padStart(2, '0')}:${Math.floor(h % 1 * 6)}0`; }
 function untilShift(shift) {
   const h = hourNow(), start = shift === 'day' ? DAY_START : NIGHT_START;
@@ -97,7 +101,7 @@ function crewDisturbance(shift) {
 // ---- construction, in real time ----
 // Builders: how many building sites can be worked at once. Roads have their own gangs and all move together.
 function builderCount() { const p = G.peakPop || 0; return BUILDERS_START + BUILDER_POP.filter(n => p >= n).length; }
-let BUILDERS_START = 3, BUILDER_POP = [50, 150, 300, 600];
+let BUILDERS_START = 3, BUILDER_POP = [50, 160, 300, 600]; // one more at the Village, Town, City and Capital milestones
 function sitesWorking() { return G.buildings.filter(b => b.prog < 1 && b.type !== 'rubble' && !b.waiting).length; }
 // gs: game seconds that passed (real seconds × speed)
 function advanceConstruction(gs) {
