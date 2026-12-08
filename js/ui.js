@@ -427,7 +427,7 @@ const UI = {
       ${f.here ? `<div class="row"><span>Trust in you</span><b class="${tr >= 50 ? 'good' : 'bad'}">${tr}%</b></div><div class="moodbar"><i class="${tr >= 50 ? 'good' : 'bad'}" style="width:${tr}%"></i></div>` : ''}
       <div class="row"><span>Promises to them</span><b>${f.kept + f.broken ? `kept ${f.kept} of ${f.kept + f.broken}` : 'none yet'}</b></div>
       <div class="row"><span>Family</span><b>${fam}</b></div>
-      <ul class="life">${f.life.slice(0, 5).map(l => `<li>${esc(l)}</li>`).join('')}</ul>
+      <ul class="life">${f.life.slice(0, 3).map(l => `<li>${esc(l)}</li>`).join('')}</ul>
       ${f.here ? `<div class="btnrow"><button class="btn" id="fHome">Show home</button>${walker ? `<button class="btn" id="fWalk">Out walking: find</button>` : ''}</div>` : ''}`;
     $('#inspX').onclick = () => { this.selFolk = null; el.classList.remove('show'); };
     const hb = $('#fHome'); if (hb) hb.onclick = () => { const b = BMAP.get(f.home); if (b) centerOn(b.x + b.w / 2, b.y + b.h / 2); };
