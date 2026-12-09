@@ -161,14 +161,20 @@ class World {
     return { any, conn };
   }
   // which side of a w×h block at (x,y) touches a road: the door goes there (south first, then east, west, north)
+  // how many road tiles run along one side of a footprint (0 if none)
   sideRoad(x, y, w, h, f, live) {
     const cells = [];
     if (f === 0 || f === 2) for (let xx = x; xx < x + w; xx++) cells.push([xx, f === 0 ? y + h : y - 1]);
     else for (let yy = y; yy < y + h; yy++) cells.push([f === 1 ? x + w : x - 1, yy]);
-    return cells.some(([xx, yy]) => { if (!this.inb(xx, yy)) return false; const k = this.i(xx, yy); return live ? this.road[k] && this.conn[k] : this.road[k] || this.rw[k]; });
+    return cells.filter(([xx, yy]) => { if (!this.inb(xx, yy)) return false; const k = this.i(xx, yy); return live ? this.road[k] && this.conn[k] : this.road[k] || this.rw[k]; }).length;
   }
+  // the side with the most road along it, linked roads first; ties go south, east, west, north
   doorFace(x, y, w, h) {
-    for (const live of [true, false]) for (const f of FACE_ORDER) if (this.sideRoad(x, y, w, h, f, live)) return f;
+    for (const live of [true, false]) {
+      let best = -1, most = 0;
+      for (const f of FACE_ORDER) { const n = this.sideRoad(x, y, w, h, f, live); if (n > most) { most = n; best = f; } }
+      if (best >= 0) return best;
+    }
     return -1;
   }
 }

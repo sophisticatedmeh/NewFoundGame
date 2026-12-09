@@ -112,6 +112,25 @@ const FACTIONS = [
   { id: 'greens', name: 'Conservationists', icon: 'tree', cares: 'clean air, parks, nature' },
 ];
 const DEFAULT_SHARES = { workers: 0.45, families: 0.30, business: 0.15, greens: 0.10 };
+// Bad neighbours. Nothing stops you building these side by side, but the people next door turn on you fast:
+// a sharp drop the day it opens, then approval keeps sliding until one of them goes.
+const HOMES = ['house', 'apartment', 'boarding', 'rowhouse', 'manor'];
+const CLASH = [
+  { id: 'stench', a: ['sewage'], b: [...HOMES, 'school', 'clinic', 'hospital', 'bakery', 'shop', 'inn', 'park', 'plaza', 'farm', 'museum'], r: 5, what: 'the stench',
+    say: 'You can smell the sewage works from my kitchen. My kitchen!' },
+  { id: 'soot', a: ['coal'], b: [...HOMES, 'school', 'clinic', 'hospital', 'park', 'farm', 'bakery'], r: 4, what: 'soot and smoke',
+    say: 'Black soot on the washing, black soot on the bread. Who put a coal plant here?' },
+  { id: 'fumes', a: ['factory'], b: [...HOMES, 'school', 'clinic', 'hospital', 'farm'], r: 2, what: 'fumes and clatter',
+    say: 'The factory wall is right outside our window. The children cough all night.' },
+  { id: 'racket', a: ['sawmill', 'blacksmith', 'stadium'], b: ['clinic', 'hospital', 'school', 'library'], r: 3, what: 'the racket',
+    say: 'The sick need quiet. Instead they get saws and hammers from dawn to dusk.' },
+  { id: 'rowdy', a: ['bar', 'stripclub'], b: ['house', 'manor', 'chapel'], r: 2, what: 'drunks at all hours',
+    say: 'Singing and fighting under my window until three in the morning.' },
+];
+const CLASH_MAP = {};
+for (const c of CLASH) for (const x of c.a) for (const y of c.b) { CLASH_MAP[x + '|' + y] = { rule: c, off: 'a' }; CLASH_MAP[y + '|' + x] = { rule: c, off: 'b' }; }
+const clashRule = (ta, tb) => CLASH_MAP[ta + '|' + tb] || null;
+
 const FWEIGHTS = {
   jobs: { workers: 1.6, families: 1, business: 0.6, greens: 0.6 },
   wages: { workers: 1.5, families: 0.8, business: -0.8, greens: 0.3 },
@@ -130,6 +149,7 @@ const FWEIGHTS = {
   nightlife: { workers: 1.5, families: -0.8, business: 1.2, greens: 0.2 },
   image: { workers: 0.5, families: 1.5, business: 1, greens: 1 },
   viceSchool: { workers: 0.5, families: 2, business: 0.3, greens: 1 },
+  clash: { workers: 1.1, families: 1.6, business: 0.6, greens: 1.3 },
   lantern: { workers: 1, families: 1.1, business: 0.6, greens: 0.7 },
   iron: { workers: 1, families: 0.9, business: 0.3, greens: 1.6 },
   traffic: { workers: 1.4, families: 0.6, business: 1.6, greens: 0.4 },
@@ -155,19 +175,22 @@ const RIVAL_BOOSTS = {
 const DECISIONS = [
   // ===== Term 1 =====
   {
-    id: 'old_forest', minTerm: 1, cond: s => G.month >= 3, icon: 'tree',
+    id: 'old_forest', minTerm: 1, cond: s => s.pop >= 25, icon: 'tree',
+    cast: { sawyer: { score: f => (f.faction === 'workers' ? 3 : 0) + (/sawyer|hand|builder|carter|smith/i.test(f.job) ? 2 : 0), job: 'sawyer', becomes: /sawyer|foreman/i }, naturalist: { score: f => (f.faction === 'greens' ? 3 : 0) + (f.traits.includes('green') ? 3 : 0) + (/beekeeper|painter|park/i.test(f.job) ? 2 : 0), job: 'beekeeper' } },
     title: 'The old forest',
     text: 'Ridgeline Timber Co. wants the ancient woods outside town. They offer $6,000 and a sawmill that would hire local hands. The same forest holds the hillside together and keeps the river clean.',
-    voices: [['Sawmill foreman', 'Steady wages for a whole crew, mayor. My men have families to feed.'], ['Naturalist society', 'Those trees are three hundred years old. Cut them and the hillside comes down with them.']],
+    voices: [['{sawyer}, {sawyer.job}', 'Steady wages for a whole crew, mayor. My men have families to feed.'], ['{naturalist}, {naturalist.job}', 'Those trees are three hundred years old. Cut them and the hillside comes down with them.']],
     choices: [
-      { label: 'Sell the logging rights', fx: { money: 6000, clearForest: 1, mod: { label: 'Sawmill jobs', months: 24, jobs: 0.04, fac: { workers: 5, greens: -12 } }, chain: { id: 'mudslide', in: 8 } } },
-      { label: 'Declare a nature reserve', fx: { mod: { label: 'Nature reserve', months: 24, upkeep: 90, fac: { greens: 10, families: 5, workers: -6 } }, chain: { id: 'eco_lodge', in: 6 } } },
+      { label: 'Sell the logging rights', fx: { money: 6000, clearForest: 1, mod: { label: 'Sawmill jobs', months: 24, jobs: 0.04, fac: { workers: 5, greens: -12 } }, chain: { id: 'mudslide', in: 8 } },
+        folk: { sawyer: { mem: 10, post: 'Timber contract signed. Full crews at the mill come spring.' }, naturalist: { mem: -16, post: 'They are felling the old forest. Three hundred years, gone by Friday.' } } },
+      { label: 'Declare a nature reserve', fx: { mod: { label: 'Nature reserve', months: 24, upkeep: 90, fac: { greens: 10, families: 5, workers: -6 } }, chain: { id: 'eco_lodge', in: 6 } },
+        folk: { naturalist: { mem: 14, post: 'The old forest is safe. I walked it this morning and cried a little.' }, sawyer: { mem: -10, post: 'No timber contract. My crew is looking at the train timetable.' } } },
     ],
   },
   {
-    id: 'mudslide', chain: true, minTerm: 1, cond: () => true, icon: 'warn',
+    id: 'mudslide', chain: true, castFrom: 'old_forest', minTerm: 1, cond: () => true, icon: 'warn',
     title: 'The hillside gives way',
-    text: 'Without its trees, the slope above the east road collapsed after a week of rain. Mud buried two barns and fouled the wells downstream. Ridgeline Timber says it is "an act of nature".',
+    text: 'Without its trees, the slope above the east road collapsed after a week of rain. Mud buried two barns and fouled the wells downstream. {naturalist} warned you this would happen. Ridgeline Timber says it is "an act of nature".',
     voices: [['City engineer', 'Retaining walls now, or the next storm takes houses.'], ['City lawyer', 'Their contract has a land-care clause. We could make them pay, if we win.']],
     choices: [
       { label: 'Build retaining walls', fx: { money: -4000, mod: { label: 'Slope made safe', months: 12, upkeep: 40, disease: -0.01, fac: { families: 6 } } } },
@@ -185,47 +208,86 @@ const DECISIONS = [
     ],
   },
   {
-    id: 'child_labour', minTerm: 1, cond: s => s.pop >= 50 && G.month >= 5, icon: 'job',
+    id: 'child_labour', minTerm: 1, cond: s => s.pop >= 50, icon: 'job',
+    cast: { teacher: { score: f => (/teacher/i.test(f.job) ? 6 : 0) + (f.traits.includes('bookish') ? 2 : 0) + (f.faction === 'families' ? 1 : 0), job: 'schoolteacher', becomes: /teacher|professor|librarian/i }, owner: { score: f => (f.faction === 'business' ? 3 : 0) + (f.traits.includes('ambitious') ? 2 : 0) + (f.traits.includes('penny') ? 1 : 0), job: 'mill owner', becomes: /owner|banker|merchant/i } },
     title: 'Working age',
-    text: 'The Chamber of Industry says the city is short of hands and asks you to lower the minimum working age to 12. Poorer families would gain a second wage. Schools would lose their pupils.',
-    voices: [['Chamber of Industry', 'Every farm boy back home worked at twelve. It built character, and it built cities.'], ['Schoolteacher', 'Half my class would vanish into the factories. Is that the city you want?']],
+    text: 'The mills and farms are short of hands. {owner} and the Chamber of Industry ask you to lower the minimum working age to 12. Poorer families would gain a second wage. {teacher} would lose half the class.',
+    voices: [['{owner}, {owner.job}', 'Every farm boy back home worked at twelve. It built character, and it built cities.'], ['{teacher}, {teacher.job}', 'Half my class would vanish into the mills. Is that the town you want to build?']],
     choices: [
-      { label: 'Lower it to 12', fx: { integrity: -16, flag: 'childLabour', mod: { label: 'Child labour', months: -1, workforce: 0.13, indMult: 1.1, eduMult: 0.75, fac: { business: 10, families: -12 } }, chain: { id: 'factory_accident', in: 7 } } },
-      { label: 'Refuse. Children belong in school', fx: { integrity: 6, flag: 'chamberRival', mod: { label: 'Industry short of hands', months: 18, indMult: 0.88, fac: { families: 6, business: -9 } } } },
+      { label: 'Lower it to 12', fx: { integrity: -16, flag: 'childLabour', mod: { label: 'Child labour', months: -1, workforce: 0.13, indMult: 1.1, eduMult: 0.75, fac: { business: 10, families: -12 } }, chain: { id: 'factory_accident', in: 7 } },
+        folk: { teacher: { mem: -20, post: 'Eleven empty desks in my classroom this morning. Eleven.' }, owner: { mem: 10, post: 'Full shifts at the mill at last. This mayor understands business.' } } },
+      { label: 'Refuse. Children belong in school', fx: { integrity: 6, flag: 'chamberRival', mod: { label: 'Industry short of hands', months: 18, indMult: 0.88, fac: { families: 6, business: -9 } } },
+        folk: { teacher: { mem: 14, post: 'The mayor kept the children in school. Thank you, from all of us.' }, owner: { mem: -10, post: 'Half-empty mills, and a mayor who could not care less.' } } },
     ],
   },
   {
-    id: 'factory_accident', chain: true, minTerm: 1, cond: () => !!G.flags.childLabour, icon: 'warn',
+    id: 'factory_accident', chain: true, castFrom: 'child_labour', minTerm: 1, cond: () => !!G.flags.childLabour, icon: 'warn',
+    cast: { mother: { min: 99, job: 'washerwoman', fem: true }, boy: { min: 99 } },
     title: 'A child at the machines',
-    text: 'A twelve-year-old lost two fingers in a press at the works yesterday. Reporters are at the factory gate and the boy\'s mother is at yours.',
-    voices: [['Factory owner', 'Accidents happen to grown men too. Changing the law now would cripple us.'], ['The boy\'s mother', 'You made this legal. Now make it right.']],
+    text: '{boy.first}, twelve years old, lost two fingers in a press at the mill yesterday. {teacher} taught {boy.first} to read last spring. Reporters are at the mill gate. The mother, {mother}, is at yours.',
+    voices: [['{owner}, {owner.job}', 'Accidents happen to grown men too. Change the law now and you will cripple us.'], ['{mother}, mother of {boy.first}', 'You made this legal. Now make it right.']],
     choices: [
-      { label: 'Restore the age limit', fx: { integrity: 6, removeMod: 'Child labour', unflag: 'childLabour', mod: { label: 'Child labour banned again', months: 12, decay: true, fac: { families: 8, business: -10 } } }, tags: [['Workforce shrinks', 'neg'], ['Schools refill', 'pos']] },
-      { label: 'Pay the family to stay quiet', fx: { money: -3000, integrity: -12, fac: { business: 3 }, scandal: { chance: 0.08, title: 'Hush money exposed', text: 'The mother went to the papers with your envelope.', fx: { approval: -8, integrity: -6, mod: { label: 'Hush-money scandal', months: 12, decay: true, approval: -6 } } } }, tags: [['Factories keep their workforce', 'pos']] },
+      { label: 'Restore the age limit', fx: { integrity: 6, removeMod: 'Child labour', unflag: 'childLabour', mod: { label: 'Child labour banned again', months: 12, decay: true, fac: { families: 8, business: -10 } } }, tags: [['Workforce shrinks', 'neg'], ['Schools refill', 'pos']],
+        folk: { teacher: { mem: 10, post: '{boy.first} is back at a school desk, learning to write left-handed.' }, owner: { mem: -12, post: 'One accident and the mayor folds. Good luck filling the mills now.' } } },
+      { label: 'Pay {mother.first} to stay quiet', fx: { money: -3000, integrity: -12, fac: { business: 3 }, scandal: { chance: 0.08, title: 'Hush money exposed', text: 'The mother went to the papers with your envelope.', fx: { approval: -8, integrity: -6, mod: { label: 'Hush-money scandal', months: 12, decay: true, approval: -6 } } },
+        delay: [{ in: 3, title: '{mother} leaves town', text: '{mother} took your money and her child and left on the morning train. Before she went, she told {teacher} everything.', fx: { integrity: -3 }, folk: { teacher: { mem: -15, post: '{boy.first} had the neatest handwriting in my class. Those fingers will never hold a pen properly again. I know what the mayor paid for.' } } }] }, tags: [['Mills keep their workers', 'pos']],
+        folk: { owner: { mem: 6 } } },
     ],
   },
   {
     id: 'sewer_cleaning', minTerm: 1, cond: s => s.pop >= 90, icon: 'pipe',
+    cast: { digger: { score: f => (f.faction === 'workers' ? 3 : 0) + (f.old ? -6 : 0) + (f.partner ? 1 : 0), job: 'labourer' } },
     title: 'Who cleans the sewers?',
-    text: 'The new sewer tunnels clog every month. Someone, or something, has to go down there.',
-    voices: [['Union organiser', 'It is filthy work, but it is work. Our people need it.'], ['City doctor', 'Men in sewers carry cholera home to their children. Machines do not.']],
+    text: 'The new sewer tunnels clog every month. Someone, or something, has to go down there. {digger} has already put a name down for the work.',
+    voices: [['{digger}, {digger.job}', 'It is filthy work, but it is work. My family needs it.'], ['City doctor', 'Men in sewers carry cholera home to their children. Machines do not.']],
     choices: [
-      { label: 'Hire manual crews', fx: { flag: 'manualSewer', mod: { label: 'Sewer crews', months: -1, jobs: 0.04, disease: 0.035, fac: { workers: 6, families: -4 } } } },
-      { label: 'Buy cleaning robots', fx: { money: -4000, flag: 'robotSewer', mod: [{ label: 'Sewer robots', months: -1, disease: -0.015, fac: { business: 3 } }, { label: '"Robots took our jobs"', months: 18, decay: true, fac: { workers: -9 } }] } },
+      { label: 'Hire manual crews', fx: { flag: 'manualSewer', mod: { label: 'Sewer crews', months: -1, jobs: 0.04, disease: 0.035, fac: { workers: 6, families: -4 } }, chain: { id: 'sewer_fever', in: 6 } },
+        folk: { digger: { mem: 10, job: 'Sewer worker', life: 'Went down the sewers for the town', post: 'First day in the tunnels. Smells like money. Well. It smells.' } } },
+      { label: 'Buy cleaning robots', fx: { money: -4000, flag: 'robotSewer', mod: [{ label: 'Sewer robots', months: -1, disease: -0.015, fac: { business: 3 } }, { label: '"Robots took our jobs"', months: 18, decay: true, fac: { workers: -9 } }] },
+        folk: { digger: { mem: -10, post: 'The mayor bought machines instead of hiring us. My family cannot eat a machine.' } } },
     ],
   },
   {
     id: 'settlers', minTerm: 1, cond: s => s.pop >= 40, icon: 'people',
+    cast: { foreman: { score: f => (f.faction === 'workers' ? 3 : 0) + (/hand|sawyer|smith|builder|carter/i.test(f.job) ? 2 : 0) + (f.old ? -4 : 0), job: 'farmhand' } },
     title: 'Settlers at the gate',
-    text: 'Forty people from a failed colony walked here with what they could carry. You have no homes for them yet.',
-    voices: [['Camp elder', 'We will work. We only ask for a place to sleep.'], ['Local foreman', 'Forty more men will work for half my wage.']],
+    text: 'Forty people from a failed colony walked here along the railway with what they could carry. You have no homes for them. They would sleep in tents by the station until you build some, and they will take any work at any wage.',
+    voices: [['Camp elder', 'We buried six on the way. We will work. We only ask for a place to sleep.'], ['{foreman}, {foreman.job}', 'Forty hungry men will work for half my wage. Who do you think gets laid off first?']],
     choices: [
-      { label: 'Let them in', fx: { integrity: 5, spawnPop: 40, mod: { label: 'Overcrowded tent camp', months: 10, crime: 0.04, disease: 0.03 } } },
-      { label: 'Turn them away', fx: { integrity: -10, flag: 'turnedAway', mod: { label: 'Ministry cuts your grant', months: 12, income: -300, fac: { workers: 5, families: 3 } } } },
+      { label: 'Let them in', fx: { integrity: 5, spawnPop: 40, fac: { workers: -6 }, mod: [{ label: 'Settlers undercut wages', months: 8, decay: true, wage: -8, fac: { workers: -4, business: 4 } }, { label: 'Overcrowded tent camp', months: 10, crime: 0.04, disease: 0.03 }], chain: { id: 'camp_fever', in: 5 } },
+        folk: { foreman: { mem: -10, post: 'Forty more hands at half the wage. Thanks a lot, mayor.' } } },
+      { label: 'Turn them away', fx: { integrity: -12, flag: 'turnedAway', fac: { workers: 5, families: 2 }, delay: [{ in: 6, title: 'Found on the north road', text: 'Railway workers found four of the settlers you turned away in a cutting twenty miles up the line. They had run out of food. {foreman} has not said a word about it since.', fx: { integrity: -4, fac: { families: -6, greens: -4 } }, folk: { foreman: { mem: -4, life: 'Heard what happened to the settlers on the north road' } } }] },
+        folk: { foreman: { mem: 8, post: 'The mayor kept our wages safe. Hard call, but somebody had to make it.' } } },
+    ],
+  },
+
+  {
+    id: 'sewer_fever', chain: true, castFrom: 'sewer_cleaning', minTerm: 1, cond: () => !!G.flags.manualSewer, icon: 'warn',
+    title: 'Fever in the tunnels',
+    text: '{digger} came up from the east tunnel shaking with fever, and two more of the crew are sick. The doctor says the crews need masks, boots and a wash-house, and they need them now.',
+    voices: [['{digger}, sewer worker', 'I can still work. Do not take the job off me.'], ['City doctor', 'Gear and a wash-house, or I will be signing death certificates by spring.']],
+    choices: [
+      { label: 'Pay for proper gear', fx: { money: -3000, mod: { label: 'Sewer safety gear', months: -1, upkeep: 60, disease: -0.02, fac: { workers: 6 } } },
+        folk: { digger: { mem: 10, post: 'Back in the tunnels with boots that keep the muck out. Thank you, mayor.' } } },
+      { label: 'The work comes with risks', fx: { integrity: -8, fac: { workers: -6 }, delay: [{ in: 3, title: 'A death in the east tunnel', text: '{digger} died of the fever last night. The crew went back down the next morning. They could not afford not to.', fx: { integrity: -4, fac: { workers: -8, families: -4 }, graves: 1 }, folk: { digger: { die: 'Died of a fever caught in the sewers' } } }] },
+        folk: { digger: { mem: -6 } } },
     ],
   },
   {
-    id: 'min_wage', minTerm: 1, cond: s => s.pop >= 120 && G.month >= 10, icon: 'coin',
+    id: 'camp_fever', chain: true, castFrom: 'settlers', minTerm: 1, cond: () => G.camp >= 8, icon: 'cross',
+    cast: { nurse: { score: f => (/nurse|doctor/i.test(f.job) ? 6 : 0) + (f.faction === 'families' ? 1 : 0) + (f.traits.includes('worrier') ? -2 : 0), job: 'nurse', becomes: /nurse|doctor/i } },
+    title: 'Fever in the camp',
+    text: 'Fever has broken out in the tents by the station. Three children are already sick. {nurse} wants to bring them into town to be treated. Half the street wants the camp fenced off until it passes.',
+    voices: [['{nurse}, {nurse.job}', 'They are children, not a plague. Give me beds and clean water and I can save most of them.'], ['A worried father', 'My girl is six. I am not having that fever on our street.']],
+    choices: [
+      { label: 'Treat them in town', fx: { money: -2500, integrity: 4, mod: { label: 'Fever spreads into town', months: 4, decay: true, disease: 0.03, fac: { families: -6 } } },
+        folk: { nurse: { mem: 12, post: 'We saved eleven of the twelve. The mayor gave us the beds. Remember that.' } } },
+      { label: 'Fence off the camp', fx: { integrity: -10, mod: { label: 'Camp fenced off', months: 4, decay: true, fac: { families: 4, greens: -6 } }, delay: [{ in: 3, title: 'Graves by the station', text: 'Seven fresh graves have been dug behind the fenced camp. Most of them are small. {nurse} was turned back at the fence twice.', fx: { integrity: -4, fac: { families: -4, workers: -3 }, graves: 7 }, folk: { nurse: { mem: -10 } } }] },
+        folk: { nurse: { mem: -18, post: 'They fenced in sick children and called it public health.' } } },
+    ],
+  },
+  {
+    id: 'min_wage', minTerm: 1, cond: s => s.pop >= 120, icon: 'coin',
     title: 'The minimum wage',
     text: 'Shop owners say the wage floor stops them hiring. Workers say it is the only thing between them and poverty.',
     voices: [['Shopkeepers\' guild', 'Scrap it and we will hire tomorrow.'], ['Union organiser', 'Raise it, and those workers will spend it in the same shops.']],
@@ -266,7 +328,7 @@ const DECISIONS = [
     ],
   },
   {
-    id: 'donor', minTerm: 2, cond: () => G.month >= 30, icon: 'coin',
+    id: 'donor', minTerm: 2, cond: s => s.pop >= 160, icon: 'coin',
     title: 'A generous friend',
     text: 'Developer Marcus Vane offers $10,000 for your re-election war chest. In return he wants the next public-works contracts without a tender. If you refuse, he will find a candidate who says yes.',
     voices: [['Marcus Vane', 'Friends help friends, mayor. Enemies fund your opponent.'], ['City auditor', 'No-bid contracts always come in over budget.']],
@@ -418,7 +480,7 @@ const DECISIONS = [
     ],
   },
   {
-    id: 'rig', minTerm: 3, cond: () => !G.dark.suspended && !G.dark.seceded && G.monthsLeft <= 6 && G.monthsLeft >= 4 && G.approval < G.need + 6, icon: 'warn',
+    id: 'rig', minTerm: 3, termOnly: true, cond: () => !G.dark.suspended && !G.dark.seceded && G.monthsLeft <= 6 && G.monthsLeft >= 4 && G.approval < G.need + 6, icon: 'warn',
     title: 'A quiet offer',
     text: 'A man in a grey coat says he can "help with the count" on election night. Twelve points, guaranteed. Nobody will ever know. Probably. Turn him down and he will offer the same help to your rival.',
     voices: [['The fixer', 'Every winner has friends at the count. Be a winner.'], ['Your conscience', 'If they find out, it is over. All of it.']],

@@ -196,12 +196,16 @@ function draw(dt, simRunning) {
     for (const t of siegeCamp()) list.push({ y: t.y + 15, k: 3, t });
     for (const sd of siegeGuards()) list.push({ y: sd.y, k: 4, sd });
   }
+  for (const t of campSpots().tents) list.push({ y: t.y + 15, k: 7, t });
+  for (const g of campSpots().graves) list.push({ y: g.y + 9, k: 8, g });
   borderDrawables(list, camX, camY, vw, vh);
   list.sort((p, q) => p.y - q.y || p.k - q.k);
   for (const d of list) {
     if (d.k === 0) drawObj(ctx, d.x, d.ty, d.o);
     else if (d.k === 1) drawBuilding(ctx, d.b);
     else if (d.k === 3) drawTent(ctx, d.t);
+    else if (d.k === 7) drawCampItem(ctx, d.t, simRunning);
+    else if (d.k === 8) ctx.drawImage(SPRITES.grave[d.g.v], d.g.x, d.g.y);
     else if (d.k === 4) ctx.drawImage(d.sd.spr[d.sd.f], d.sd.x - 7, d.sd.y - 17);
     else if (d.k === 5 || d.k === 6) drawBorderItem(ctx, d);
     else {
@@ -317,6 +321,41 @@ function siegeCamp() {
   return out;
 }
 function drawTent(ctx, t) { ctx.drawImage(SPRITES.tent[t.v], t.x, t.y); }
+// The homeless camp by the station: a tent for every few people without a home, and a fire once it's a crowd.
+// Graves from the town's hard choices sit across the road from it, and stay.
+const CAMP = { t: -9, tents: [], graves: [] };
+function campFree(x, y) {
+  if (!world.inb(x, y)) return false; const k = world.i(x, y), t = world.ter[k];
+  return (t === TER.GRASS || t === TER.SAND) && !world.road[k] && world.bid[k] < 0 && !world.obj[k] && !world.isStation(x, y);
+}
+function campSpots() {
+  if (R.time - CAMP.t < 2 && CAMP.n === G.camp && CAMP.g === (G.graves || 0)) return CAMP;
+  CAMP.t = R.time; CAMP.n = G.camp; CAMP.g = G.graves || 0; CAMP.tents = []; CAMP.graves = [];
+  const near = (cx, cy, r) => { const out = []; for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) out.push([x, y, Math.hypot(x - cx, (y - cy) * 1.4) + hash2(x, y) * 1.2]); return out.sort((a, b) => a[2] - b[2]); };
+  const gx = world.rail ? STATION.x + 3 : 2;
+  const want = G.camp > 0 ? Math.min(14, Math.ceil(G.camp / 4)) : 0;
+  for (const [x, y] of near(gx + 2, ENTRY.y + 3, 6)) {
+    if (CAMP.tents.length >= want) break;
+    if (!campFree(x, y) || CAMP.tents.some(t => Math.abs(t.tx - x) < 2 && Math.abs(t.ty - y) < 1)) continue;
+    CAMP.tents.push({ tx: x, ty: y, x: x * T - 2 + Math.round(hash2(x, 9) * 4 - 2), y: y * T, v: Math.floor(hash2(x, y) * 3) });
+  }
+  if (CAMP.tents.length >= 3) { const t = CAMP.tents[1]; CAMP.tents.push({ fire: true, x: t.x + 22, y: t.y + 4, tx: t.tx + 1, ty: t.ty }); }
+  const ng = Math.min(30, G.graves || 0);
+  for (const [x, y] of near(gx + 2, ENTRY.y - 4, 5)) {
+    if (CAMP.graves.length >= ng) break;
+    if (!campFree(x, y)) continue;
+    for (const ox of [0, 8]) if (CAMP.graves.length < ng) CAMP.graves.push({ x: x * T + ox, y: y * T + 4 + (ox ? 2 : 0), v: (x + y + ox) % 3 === 0 ? 1 : 0 });
+  }
+  return CAMP;
+}
+function drawCampItem(ctx, t, running) {
+  if (!t.fire) { ctx.drawImage(SPRITES.campTent[t.v], t.x, t.y); return; }
+  // a cooking fire: two logs and a flicker; it glows after dark
+  ctx.fillStyle = '#4a3020'; ctx.fillRect(t.x, t.y + 9, 8, 2); ctx.fillStyle = '#6a4a30'; ctx.fillRect(t.x + 1, t.y + 8, 6, 1);
+  const f = Math.floor(R.time * 8) % 3;
+  ctx.fillStyle = '#f59e3a'; ctx.fillRect(t.x + 2, t.y + 5 + (f === 1 ? 1 : 0), 4, 3); ctx.fillStyle = '#ffe08a'; ctx.fillRect(t.x + 3, t.y + 6 + (f === 2 ? 1 : 0), 2, 2);
+  if (running && Math.random() < 0.05) emit(t.x + 4, t.y + 4, 'chim');
+}
 // Republic soldiers standing guard by the camp, turning now and then.
 function siegeGuards() {
   const out = [];

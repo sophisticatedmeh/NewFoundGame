@@ -47,6 +47,7 @@
     if (e && e.type === 'keydown') { if (e.repeat || ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopImmediatePropagation(); }
     gone = true; el.classList.add('out');
     if (window.initAudio) initAudio();
+    if (window.Splash.onBegin) window.Splash.onBegin();
     window.removeEventListener('keydown', begin, true);
     setTimeout(() => { el.remove(); const s = document.getElementById('start'); if (s) s.focus({ preventScroll: true }); }, 650);
   }

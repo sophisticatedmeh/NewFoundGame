@@ -215,7 +215,7 @@ function darkMonthly() {
   }
 }
 function forcedDecision() {
-  return DECISIONS.find(d => d.forced && !G.decided[d.id] && G.term >= (d.minTerm || 1) && d.cond(S));
+  return DECISIONS.find(d => d.forced && G.decided[d.id] == null && decisionOpen(d) && d.cond(S));
 }
 
 // ---- endings ----
@@ -247,7 +247,7 @@ const rollTags = (vs, mult, cost) => {
 DECISIONS.push(
   // ===== Power =====
   {
-    id: 'city_militia', minTerm: 1, cond: s => G.month >= 12 && s.pop >= 100 && !G.dark.seceded, icon: 'shield',
+    id: 'city_militia', minTerm: 1, cond: s => s.pop >= 130 && !G.dark.seceded, icon: 'shield',
     title: 'A militia of your own',
     text: 'Sheriff Dalton Kerr says the Republic\'s garrison is three weeks away if trouble comes. He proposes a city militia of local volunteers. The question is who they swear their oath to.',
     voices: [['Sheriff Kerr', 'Men fight harder for a face they know than for a flag in the capital.'], ['Republic liaison', 'A militia loyal to one man is called a private army, mayor.']],

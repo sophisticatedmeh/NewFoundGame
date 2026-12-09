@@ -365,6 +365,7 @@ function pickGoal(a) {
   if (w === 'bar' && h >= 17) types = ['bar', 'inn', 'brewery'];
   else if (w === 'park') types = ['park', 'plaza'];
   else if (w === 'library') types = ['library', 'museum', 'school'];
+  else if (kid && G.flags.childLabour && h >= 6 && h < 19) types = ['factory', 'sawmill', 'blacksmith', 'brewery', 'farm']; // to the mills, not the school
   else if (kid) types = h < 15 ? ['school', 'park'] : ['park', 'plaza', 'house'];
   else if (h >= 6 && h < 10) types = ['farm', 'shop', 'factory', 'office', 'bakery', 'sawmill', 'blacksmith', 'post', 'bank', 'clinic', 'school'];
   else if (h >= 10 && h < 17) types = ['shop', 'bakery', 'park', 'plaza', 'post', 'bank', 'library', 'market', 'museum', 'clinic'];
@@ -390,7 +391,12 @@ const SAY = {
 };
 const TRAIT_SAY = { grumpy: ['Hmph.', 'Kids these days.'], optimist: ['What a day!', 'Love this town!'], gossip: ['Did you hear?', 'You didn\'t hear it from me...'], penny: ['Too expensive.'], worrier: ['Is that smoke?'], booster: ['Best town on the frontier!'], nightowl: ['Nice and quiet now.'], bookish: ['Just one more chapter.'] };
 function sayLine(a) {
-  const f = a.folk && folkById(a.folk), h = hourNow(), night = isNightHour(h);
+  const f = a.folk && folkById(a.folk), h = hourNow(), night = isNightHour(h), kid = a.spr.look.age === 'kid';
+  // what the mayor chose shows up in what people say
+  if (kid && G.flags.childLabour && !night && Math.random() < 0.6) return pick(['My hands hurt.', "Foreman says I'm quick.", 'I miss school.', 'Twelve hours today.', 'Ma needs my wage.']);
+  if (!kid && G.flags.manualSewer && Math.random() < 0.08) return pick(['My brother works the sewers. He coughs all night.', 'Sewer crew walked past. You can smell them a street away.']);
+  if (!kid && (G.graves || 0) > 0 && Math.random() < 0.05) return pick(['Walked past the graves by the station today.', 'Somebody left flowers on the new graves.']);
+  if (!kid && G.flags.turnedAway && Math.random() < 0.04) return 'Do you think about the ones we turned away?';
   if (f && Math.random() < 0.3) { const t = f.traits.find(x => TRAIT_SAY[x]); if (t) return pick(TRAIT_SAY[t]); }
   const near = new Map();
   for (let y = a.ty - 3; y <= a.ty + 3; y++) for (let x = a.tx - 3; x <= a.tx + 3; x++) {
@@ -408,4 +414,73 @@ function sayLine(a) {
   const known = bs.filter(b => SAY[b.type] && b.prog >= 1 && (b.type !== 'bar' || night || h >= 17));
   if (known.length) { const b = pick(known); if (a.spr.look.age === 'kid' && b.type === 'bar') return null; return pick(SAY[b.type]); }
   return null;
+}
+
+// ---- decisions about people you know ----
+// A decision can cast roles from your regulars: d.cast = { role: { score(f), job, old, fem } }.
+// Its text then names them with {role}, {role.first} or {role.job}. If nobody fits, a stranger with a
+// name stands in, so the story still reads; only real regulars remember and react.
+// d.castFrom = 'other_id' shares the cast of an earlier decision (follow-ups).
+function castFor(d) {
+  G.cast = G.cast || {};
+  const id = d.castFrom || d.id, spec = Object.assign({}, (d.castFrom && (DECISIONS.find(x => x.id === d.castFrom) || {}).cast) || {}, d.cast || {});
+  const c = G.cast[id] = G.cast[id] || {};
+  // nobody plays two parts: a regular already in another story is left out, and a stranger takes the role instead
+  const taken = new Set(Object.values(G.cast).flatMap(x => Object.values(x)).map(r => r.folk).filter(Boolean));
+  for (const role in spec) {
+    if (c[role] && (!c[role].folk || (folkById(c[role].folk) || {}).here)) continue;
+    const s = spec[role];
+    let best = null, bs = -1e9;
+    for (const f of folkHere()) {
+      if (taken.has(f.id)) continue;
+      const sc = (s.score ? s.score(f) : 0) + Math.random();
+      if (sc > bs) { bs = sc; best = f; }
+    }
+    if (best && bs >= (s.min ?? 0)) {
+      c[role] = { folk: best.id }; taken.add(best.id);
+      // a role that is a job (the teacher, the nurse): the regular takes it on, so the story and their card agree
+      if (s.becomes && !s.becomes.test(best.job)) { const j = s.job.charAt(0).toUpperCase() + s.job.slice(1); best.job = j; folkLife(best, `Became the town's ${s.job}`); }
+    }
+    else { const fem = s.fem ?? Math.random() < 0.5; c[role] = { name: randName(fem), job: s.job || '', fem, old: !!s.old }; }
+  }
+  return castOf(id);
+}
+// the cast of a decision, with each role resolved to a folk (if still in town) and a display name
+function castOf(id) {
+  const c = (G.cast || {})[id]; if (!c) return null;
+  const out = {};
+  for (const role in c) {
+    const r = c[role], f = r.folk && folkById(r.folk);
+    out[role] = f ? { folk: f, name: f.name, job: f.job.toLowerCase(), fem: f.fem } : { name: r.name || role, job: r.job || '', fem: r.fem, old: r.old };
+  }
+  return out;
+}
+function fillCast(str, cast) {
+  if (!str || !cast) return str;
+  return str.replace(/\{(\w+)(?:\.(first|job))?\}/g, (m, role, part) => {
+    const r = cast[role]; if (!r) return m;
+    return part === 'first' ? r.name.split(' ')[0] : part === 'job' ? r.job : r.name;
+  });
+}
+// what a choice does to the people in it: { role: { mem, post, life, job, leave, die } }
+function castEffects(spec, cast) {
+  if (!spec || !cast) return;
+  for (const role in spec) {
+    const r = cast[role], e = spec[role]; if (!r || !r.folk || !r.folk.here) continue;
+    const f = r.folk;
+    if (e.mem) f.mem = clamp(f.mem + e.mem, -40, 40);
+    if (e.job) f.job = e.job;
+    if (e.life) folkLife(f, fillCast(e.life, cast));
+    if (e.post) boardPost(f, fillCast(e.post, cast), Math.sign(e.mem || 0) || -1);
+    if (e.die) { f.here = false; f.gone = 'died'; folkLife(f, fillCast(e.die, cast)); }
+    else if (e.leave) folkLeave(f, fillCast(e.leave, cast));
+  }
+}
+// A speaker in a decision card can be a cast role: '{teacher}, teacher' shows that regular's face.
+function castSpeaker(label, cast) {
+  const m = /\{(\w+)/.exec(label), r = m && cast && cast[m[1]];
+  const name = fillCast(label, cast);
+  if (r && r.folk) return { name, face: folkFace(r.folk, 'vface') };
+  if (r) return { name, face: `<img class="vface" src="${personPortrait(makeLook(strHash(r.name), { fem: r.fem, age: r.old ? 'old' : 'adult' }))}" alt="">` };
+  return { name, face: null };
 }

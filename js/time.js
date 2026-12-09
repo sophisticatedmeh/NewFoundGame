@@ -216,6 +216,7 @@ function collectLights(h, x0, x1, y0, y1) {
   }
   borderLights(add, e);
   for (const w of G.works) if (w.shift === 'night' && w.x >= x0 && w.x <= x1 && w.y >= y0 && w.y <= y1) add(w.x * T + 8, w.y * T + 8, 22, 0.9, 'work', 0.3, lightOn(e, 6, 18));
+  for (const t of campSpots().tents) if (t.fire) add(t.x + 4, t.y + 7, 30, 0.95, 'fire', 0.45, 0.85 + 0.15 * Math.sin(R.time * 7));
   return L;
 }
 // Colour of the light through the day: cool dawn, clear noon, golden afternoon, red dusk.

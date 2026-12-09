@@ -15,7 +15,7 @@ function newGame(cityName) {
     approval: 58, fap: { workers: 58, families: 58, business: 58, greens: 58 }, integrity: 60, modifiers: [], flags: {}, petitions: [], petCool: {}, decided: {}, nextDecision: FIRST_DECISION,
     pending: [], scandals: [], loans: [], buildings: [], nextId: 1, history: [], log: [], negMonths: 0,
     campaign: null, opponent: null, peakPop: 0, mile: 0, camp: 0, ledger: { income: [], expense: [], net: 0 }, gameOver: null, upgradedOnce: false, elections: [],
-    dark: newDark(), works: [], cw: { traffic: 0, noise: 0 },
+    dark: newDark(), works: [], cw: { traffic: 0, noise: 0 }, clashSeen: {},
   };
   addMod({ label: 'Honeymoon period', approval: 8, months: 8, decay: true });
   placeBuilding('townhall', HALL.x, HALL.y, true);
@@ -324,6 +324,8 @@ function recompute() {
   if (bars + clubs) f('nightlife', 'Nightlife', Math.min(6, (bars + clubs * 1.5) / Math.max(1, pop / 200) * 2.5), `${bars} saloon${bars === 1 ? '' : 's'} · ${clubs} club${clubs === 1 ? '' : 's'}`);
   if (s.vice > 1 || uw > 5) f('image', "City's reputation", -(Math.max(0, s.vice - 1) * 3 + uw * 0.08), uw > 5 ? `Syndicate strength ${Math.round(uw)}` : 'too many vice venues');
   const vn = viceNearSchools(); if (vn) f('viceSchool', 'Vice next to schools', -3 * vn, `${vn} venue${vn > 1 ? 's' : ''} too close`);
+  s.clashes = findClashes();
+  if (s.clashes.length) { const n = s.clashes.length, w = [...new Set(s.clashes.map(c => c.rule.what))]; f('clash', 'Bad neighbours', -Math.min(20, 2 + n * 2.5), `${n} building${n > 1 ? 's' : ''} next to ${w.join(', ')}`); }
   if (cultLive()) {
     const C = G.dark.cult;
     const praise = C.hostility >= 50 ? -(C.hostility - 50) * 0.15 : Math.min(9, C.influence * 0.12) * (C.restricted ? 0.5 : 1);
@@ -395,6 +397,47 @@ function announceUnlocks() {
     UI.queueMilestone(m); UI.renderItems();
   }
 }
+// every pair of finished buildings that should never have been built side by side
+function findClashes(list = G.buildings) {
+  const out = [];
+  for (const a of list) {
+    if (!a.active) continue;
+    for (const b of G.buildings) {
+      if (b === a || !b.active || b.id < a.id && list === G.buildings) continue;
+      const m = clashRule(a.type, b.type); if (!m) continue;
+      if (rectGap(b, a.x, a.y, a.w, a.h) >= m.rule.r) continue;
+      const off = m.off === 'a' ? a : b, vic = off === a ? b : a;
+      out.push({ off, vic, rule: m.rule, key: off.id + '>' + vic.id });
+    }
+  }
+  return out;
+}
+// what a building about to go here would clash with
+function clashesAt(type, x, y, w, h) {
+  const out = [];
+  for (const b of G.buildings) {
+    if (b.type === 'rubble' || b.prog < 1) continue;
+    const m = clashRule(type, b.type); if (!m || rectGap(b, x, y, w, h) >= m.rule.r) continue;
+    out.push({ b, rule: m.rule });
+  }
+  return out;
+}
+// a new clash costs approval at once, and the neighbours keep grumbling every day until it is fixed
+function neighbourGrudges() {
+  const seen = G.clashSeen || (G.clashSeen = {}), now = {};
+  let fresh = [];
+  for (const c of S.clashes || []) { now[c.key] = 1; if (!seen[c.key]) fresh.push(c); }
+  G.clashSeen = now;
+  if (fresh.length) {
+    swingFactions(-Math.min(9, 3 * fresh.length), { families: -Math.min(4, 1.5 * fresh.length), greens: -1 });
+    const c = fresh[0], n = fresh.length;
+    notify(`The people beside the new ${BUILD[c.off.type].name.toLowerCase()} are furious about ${c.rule.what}${n > 1 ? ` (${n} buildings affected)` : ''}. Approval is falling.`, 'bad');
+    const f = (G.folk || []).filter(x => x.here && x.regular !== false);
+    if (f.length && typeof boardPost === 'function') boardPost(pick(f), c.rule.say, -1, 'clash');
+  }
+  const n = (S.clashes || []).length;
+  if (n) swingFactions(-Math.min(0.6, 0.08 * n)); // about 2.4 points a month for each pair, on top of the lower target
+}
 function dailyTick() {
   migrate(); dirty = true;
   recompute();
@@ -403,10 +446,12 @@ function dailyTick() {
   const k = 1 - Math.pow(1 - MONTHLY_DRIFT, share);
   for (const fa of FACTIONS) G.fap[fa.id] = clamp(G.fap[fa.id] + (S.ftarget[fa.id] - G.fap[fa.id]) * k, 0, 100);
   syncApproval();
+  neighbourGrudges();
   G.peakPop = Math.max(G.peakPop, S.pop);
   announceUnlocks();
   folkDaily();
   checkPetitions(false);
+  runPending();
   // a council decision every half hour or so, never on top of an election
   const electionNear = !ruledByForce() && (G.monthsLeft <= 3 || G.campaign);
   if (!G.gameOver && !UI.modalOpen && nowM() >= G.nextDecision && !electionNear && !isNightHour(hourNow())) {
@@ -485,12 +530,6 @@ function monthTick() {
   // random good fortune
   if (Math.random() < 0.05 && S.pop > 30) { G.bumper = true; notify('Perfect weather: farms expect a bumper harvest this month.', 'good'); }
   if (Math.random() < 0.04 && S.pop > 150) { const t = Math.round(S.pop * 6); G.money += t; notify(`Travellers flock to ${G.cityName}: ${fmtMoney(t)} in tourism.`, 'good'); }
-  // queued events
-  const due = G.pending.filter(p => G.month >= p.at); G.pending = G.pending.filter(p => G.month < p.at);
-  for (const p of due) {
-    if (p.decision) { const d = DECISIONS.find(x => x.id === p.decision); if (d) UI.queueDecision(d); }
-    else { applyEffects(p.fx); UI.queueNews(p.title, p.text, 'bad'); }
-  }
   for (const sc of G.scandals.slice()) {
     if (Math.random() < sc.chance) { G.scandals.splice(G.scandals.indexOf(sc), 1); applyEffects(sc.fx); UI.queueNews(sc.title, sc.text, 'bad'); }
   }
@@ -532,8 +571,50 @@ function checkPetitions(initial) {
   G.petitions.push({ key: def.key, since: G.nextId, deadline: nowM() + def.months * PET_PACE, created: nowM(), name: who ? who.name : randName(), folk: who ? who.id : null, anchor: anchor.id });
   if (!initial) { notify(`New petition from ${G.petitions[G.petitions.length - 1].name}: ${def.task}.`, 'info'); sfx('note'); }
 }
+// Follow-ups to a choice are written in months; a month is an hour of play, so they arrive at this share of it.
+// A follow-up written as 7 months lands about half an hour later, while the choice is still fresh.
+const FOLLOW_PACE = 0.07;
+// What you chose comes back: queued follow-up decisions (by day only) and news.
+function runPending() {
+  if (!G.pending.length || G.gameOver) return;
+  const now = nowM(), night = isNightHour(hourNow());
+  for (const p of G.pending.slice()) {
+    if (now < p.at) continue;
+    if (p.decision) {
+      if (night || UI.modalOpen) continue; // the council sits by day; it waits for the morning
+      G.pending.splice(G.pending.indexOf(p), 1);
+      const d = DECISIONS.find(x => x.id === p.decision);
+      if (d && G.decided[d.id] == null && (!d.chain || !d.cond || d.cond(S))) UI.queueDecision(d);
+    } else {
+      G.pending.splice(G.pending.indexOf(p), 1);
+      const cast = p.cast ? castOf(p.cast) : null;
+      if (p.fx) applyEffects(p.fx);
+      if (p.folk && cast) castEffects(p.folk, cast);
+      UI.queueNews(fillCast(p.title, cast), fillCast(p.text, cast), p.good ? 'good' : 'bad');
+    }
+  }
+}
+// Prices in decisions were written for a young town with about $20k. They grow with the treasury,
+// so a costly choice stays costly in a rich city.
+function moneyScale() { return clamp((Math.max(0, G.money) + Math.max(0, S.net || 0)) / 25000, 1, 6); }
+function scaleFx(fx, k) {
+  if (!fx || typeof fx !== 'object' || k === 1) return fx;
+  if (Array.isArray(fx)) return fx.map(x => scaleFx(x, k));
+  const out = {};
+  for (const key in fx) {
+    const v = fx[key];
+    if ((key === 'money' || key === 'income' || key === 'upkeep') && typeof v === 'number') out[key] = Math.round(v * k / 100) * 100 || Math.round(v * k);
+    else if (v && typeof v === 'object' && ['mod', 'gamble', 'good', 'bad', 'fx', 'delay', 'scandal'].includes(key)) out[key] = scaleFx(v, k);
+    else out[key] = v;
+  }
+  return out;
+}
+// Later questions open when you win a later term, or when the town grows big enough to face them first.
+// A term is a full day of play at 1x, so waiting for the ballot box alone would hide most of them.
+const TERM_POP = [0, 0, 130, 220, 300]; // Market Town, Borough, City
+function decisionOpen(d) { const t = d.minTerm || 1; return G.term >= t || (!d.termOnly && S.pop >= TERM_POP[Math.min(t, TERM_POP.length - 1)]); }
 function pickDecision() {
-  const el = DECISIONS.filter(d => !d.chain && !d.forced && !G.decided[d.id] && G.term >= d.minTerm && d.cond(S));
+  const el = DECISIONS.filter(d => !d.chain && !d.forced && G.decided[d.id] == null && decisionOpen(d) && d.cond(S));
   if (!el.length) return null;
   const rig = el.find(d => d.id === 'rig');
   if (rig && Math.random() < 0.6) return rig;
@@ -550,10 +631,11 @@ function applyEffects(fx) {
   if (fx.unflag) delete G.flags[fx.unflag];
   if (fx.removeMod) G.modifiers = G.modifiers.filter(m => m.label !== fx.removeMod);
   for (const m of [].concat(fx.mod || [])) addMod(m);
-  if (fx.delay) for (const d of fx.delay) G.pending.push({ at: G.month + d.in, title: d.title, text: d.text, fx: d.fx });
-  if (fx.chain) G.pending.push({ at: G.month + fx.chain.in, decision: fx.chain.id });
+  if (fx.delay) for (const d of fx.delay) G.pending.push({ at: nowM() + d.in * FOLLOW_PACE, title: d.title, text: d.text, fx: d.fx, folk: d.folk, good: d.good, cast: fx.__cast });
+  if (fx.chain) G.pending.push({ at: nowM() + fx.chain.in * FOLLOW_PACE, decision: fx.chain.id });
   if (fx.scandal) G.scandals.push(fx.scandal);
   if (fx.spawnPop > 0) G.camp += fx.spawnPop;
+  if (fx.graves) G.graves = (G.graves || 0) + fx.graves; // they stay, behind the station
   if (fx.spawnPop < 0) {
     let n = -fx.spawnPop; const occ = G.buildings.filter(b => b.res > 0);
     while (n > 0 && occ.length) { const h = pick(occ); h.res--; n--; if (h.res <= 0) occ.splice(occ.indexOf(h), 1); }
@@ -682,6 +764,11 @@ function loadGame() {
     // saves from before buildings could turn: square ones face their road, as new ones do
     let turned = 0;
     for (const b of G.buildings) if (b.face == null) { b.face = 0; if (ROTATES.has(b.type) && b.w === b.h) { b.face = Math.max(0, world.doorFace(b.x, b.y, b.w, b.h)); if (b.face) turned++; } }
+    // saves from before bad neighbours counted: existing pairs are not news, but people do start to grumble
+    if (G.clashSeen == null) {
+      G.clashSeen = {}; for (const c of S.clashes || []) G.clashSeen[c.key] = 1;
+      if ((S.clashes || []).length) setTimeout(() => notify(`People living beside the ${BUILD[S.clashes[0].off.type].name.toLowerCase()} have started to complain. See "Bad neighbours" in the Approval tab.`, 'bad'), 1500);
+    }
     if (turned) dirty = true;
     return true;
   } catch (e) { return false; }

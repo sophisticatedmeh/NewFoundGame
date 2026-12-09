@@ -22,16 +22,20 @@ function fxTags(fx, extra) {
   fx = evalFx(fx);
   const out = [], add = (t, k) => { if (!out.some(o => o[0] === t)) out.push([t, k]); };
   const mods = [].concat(fx.mod || []);
-  if (fx.money) add(`${fx.money > 0 ? '+' : '−'}${fmtMoney(Math.abs(fx.money))} now`, fx.money > 0 ? 'pos' : 'neg');
+  // Hints, not sums: a decision should be weighed as a mayor, not solved as a spreadsheet.
+  if (fx.money) {
+    const share = Math.abs(fx.money) / Math.max(5000, G.money);
+    add(fx.money > 0 ? (share > 0.35 ? 'A fortune for the treasury' : share > 0.12 ? 'Good money' : 'A little money') : (share > 0.35 ? 'Drains the treasury' : share > 0.12 ? 'Costly' : 'Costs a little'), fx.money > 0 ? 'pos' : 'neg');
+  }
   const monthly = ECON_K * mods.reduce((a, m) => a + (m.income || 0) - (m.upkeep || 0), 0);
-  if (monthly) add(`${monthly > 0 ? '+' : '−'}${fmtMoney(Math.abs(monthly))}/mo`, monthly > 0 ? 'pos' : 'neg');
+  if (monthly) add(monthly > 0 ? 'Steady income' : 'An ongoing cost', monthly > 0 ? 'pos' : 'neg');
   const fs = {};
   for (const f of FACTIONS) fs[f.id] = (fx.approval || 0) + (fx.fac && fx.fac[f.id] || 0) + mods.reduce((a, m) => a + (m.approval || 0) + (m.fac && m.fac[f.id] || 0), 0);
-  const arrow = v => Math.abs(v) >= 8 ? (v > 0 ? '▲▲' : '▼▼') : (v > 0 ? '▲' : '▼');
+  const mood = v => Math.abs(v) >= 8 ? (v > 0 ? 'delighted' : 'furious') : (v > 0 ? 'pleased' : 'upset');
   const vals = FACTIONS.map(f => fs[f.id]);
-  if (vals.every(v => v === vals[0]) && vals[0]) add(`Everyone ${arrow(vals[0])}`, vals[0] > 0 ? 'pos' : 'neg');
-  else for (const f of FACTIONS) if (Math.abs(fs[f.id]) >= 1) add(`${f.name} ${arrow(fs[f.id])}`, fs[f.id] > 0 ? 'pos' : 'neg');
-  if (fx.integrity) { const t = trustDelta(fx.integrity); add(`Approval ${fx.integrity > 0 ? '+' : '−'}${t} for good`, fx.integrity > 0 ? 'pos' : 'neg'); }
+  if (vals.every(v => v === vals[0]) && vals[0]) add(`Everyone ${mood(vals[0])}`, vals[0] > 0 ? 'pos' : 'neg');
+  else for (const f of FACTIONS) if (Math.abs(fs[f.id]) >= 1) add(`${f.name} ${mood(fs[f.id])}`, fs[f.id] > 0 ? 'pos' : 'neg');
+  // integrity is never shown: what kind of mayor you are is for you to judge, and for the town to remember
   const sg = (v, p, n, good = true) => { if (v > 0) add(p, good ? 'pos' : 'neg'); else if (v < 0) add(n, good ? 'neg' : 'pos'); };
   for (const m of mods) {
     sg(m.jobs || 0, '+ Jobs', '− Jobs');
@@ -50,25 +54,25 @@ function fxTags(fx, extra) {
     sg(1 - (m.upkeepMult || 1), '− Running costs', '+ Running costs');
     if (m.waterFree) add('No water upkeep', 'pos');
   }
-  if (fx.spawnPop > 0) add(`+${fx.spawnPop} settlers (need homes)`, 'pos');
+  if (fx.spawnPop > 0) add(`${fx.spawnPop} newcomers with no homes`, 'warn');
   if (fx.spawnPop < 0) add(`${fx.spawnPop} residents`, 'neg');
   if (fx.clearForest) add('Forest lost', 'neg');
-  if (fx.flag && RIVAL_BOOSTS[fx.flag]) add(`Rival +${-RIVAL_BOOSTS[fx.flag][1]} votes`, 'neg');
-  if (fx.gamble) { add(`${Math.round((fx.gamble.odds || 0.5) * 100)}% chance it pays off`, 'pos'); add('Gamble', 'warn'); }
-  if ((fx.flags || []).includes('mobVotes')) add('+6 votes at elections', 'pos');
+  if (fx.flag && RIVAL_BOOSTS[fx.flag]) add('Gives your rival ammunition', 'neg');
+  if (fx.gamble) add('Could go either way', 'warn');
+  if ((fx.flags || []).includes('mobVotes')) add('Buys votes', 'pos');
+  if (fx.chain || fx.delay || fx.scandal) add('This may come back', 'warn');
   const dk = fx.dark;
   if (dk) {
-    const n = v => Math.abs(Math.round(v));
-    if (dk.authority > 0) add(`Authority +${n(dk.authority)}`, 'pos');
-    if (dk.authority < 0) add(dk.authority <= -100 ? 'Authority gone' : `Authority −${n(dk.authority)}`, 'neg');
-    if (dk.suspicion > 0) add(`Republic suspicion +${n(dk.suspicion)}`, 'neg');
-    if (dk.suspicion < 0) add(`Republic suspicion −${n(dk.suspicion)}`, 'pos');
+    if (dk.authority > 0) add('More power to you', 'pos');
+    if (dk.authority < 0) add(dk.authority <= -100 ? 'Your power is gone' : 'Less power', 'neg');
+    if (dk.suspicion > 0) add('The Republic grows suspicious', 'neg');
+    if (dk.suspicion < 0) add('The Republic relaxes', 'pos');
     if (dk.underworld > 0) add('Organised crime grows', 'neg');
     if (dk.underworld < 0) add('Organised crime shrinks', 'pos');
     if (dk.cult) add('A cult takes root', 'warn');
-    if (dk.influence > 0) add(`Covenant influence +${n(dk.influence)}`, 'warn');
-    if (dk.influence < 0) add(`Covenant influence −${n(dk.influence)}`, 'pos');
-    if (dk.hostility > 0) add(`Covenant hostility +${n(dk.hostility)}`, 'neg');
+    if (dk.influence > 0) add('The Covenant spreads', 'warn');
+    if (dk.influence < 0) add('The Covenant loses ground', 'pos');
+    if (dk.hostility > 0) add('The Covenant turns hostile', 'neg');
     if (dk.hostility < 0) add('The Covenant calms down', 'pos');
     if (dk.compound) add('A walled compound', 'warn');
     if (dk.cultDestroy) add('The Covenant is destroyed', 'pos');
@@ -85,7 +89,7 @@ function fxTags(fx, extra) {
 }
 // ---- why approval is moving ----
 // Short names for the HUD, and a nudge toward what fixes each worry.
-const FACTOR_SHORT = { power: 'power cuts', water: 'water shortage', sewage: 'sewage', jobs: 'jobs', wages: 'wages', health: 'healthcare', education: 'schools', fire: 'fire safety', leisure: 'parks', crime: 'crime', shopping: 'shops', food: 'food prices', homeTax: 'home tax', bizTax: 'business tax', pollution: 'pollution', disease: 'disease', growth: 'slow growth', camp: 'homeless camp', debt: 'debt', traffic: 'roadworks', noise: 'night noise', rep: 'your record', nightlife: 'nightlife', image: 'reputation', viceSchool: 'vice near schools', lantern: 'sermons', iron: 'heavy hand' };
+const FACTOR_SHORT = { power: 'power cuts', water: 'water shortage', sewage: 'sewage', jobs: 'jobs', wages: 'wages', health: 'healthcare', education: 'schools', fire: 'fire safety', leisure: 'parks', crime: 'crime', shopping: 'shops', food: 'food prices', homeTax: 'home tax', bizTax: 'business tax', pollution: 'pollution', disease: 'disease', growth: 'slow growth', camp: 'homeless camp', debt: 'debt', traffic: 'roadworks', noise: 'night noise', rep: 'your record', nightlife: 'nightlife', image: 'reputation', viceSchool: 'vice near schools', clash: 'bad neighbours', lantern: 'sermons', iron: 'heavy hand' };
 const FACTOR_FIX = {
   power: 'Build wind turbines or a power plant.', water: 'Dig wells or build a water tower.', sewage: 'Build a sewage plant.',
   jobs: 'Build farms, shops, offices or factories.', wages: 'Offices and factories pay more than farms and shops.',
@@ -96,7 +100,7 @@ const FACTOR_FIX = {
   growth: 'Build homes and jobs so settlers keep coming.', camp: 'Build homes for the people in the camp.',
   debt: 'Raise taxes, trim service funding or take fewer loans.', traffic: 'Lay roads at night, or away from busy streets.',
   noise: 'Lay roads by day when they are near homes.', rep: 'Your past choices. It changes slowly.', image: 'Fewer saloons and clubs.',
-  viceSchool: 'Move saloons and clubs away from schools.', iron: 'Your hard-line choices.', mod: 'A recent decision or event.',
+  viceSchool: 'Move saloons and clubs away from schools.', clash: 'Bulldoze or move one of the pair. Inspect a building to see who it bothers.', iron: 'Your hard-line choices.', mod: 'A recent decision or event.',
 };
 const factorShort = f => FACTOR_SHORT[f.key] || f.label.toLowerCase();
 function approvalWhy() {
@@ -128,6 +132,7 @@ const THOUGHTS = {
   nightlife: ['A drink at the saloon after work. That\'s living.', 'Those clubs keep the whole street awake.'],
   image: ['Proud to tell people where I\'m from.', 'Men in velvet waistcoats on every corner. This town\'s going rotten.'],
   viceSchool: ['', 'There\'s a saloon right by the school. Who allowed that?'],
+  clash: ['', 'Who decided to build that thing right next to our homes?'],
   lantern: ['The Lantern sermons give me such peace. The mayor is truly blessed.', 'Now the Lantern people preach against the mayor. It frightens me.'],
   iron: ['', 'Militia on every corner. We whisper now, even at home.'],
 };
@@ -238,6 +243,7 @@ const UI = {
     if (d.upkeep) bits.push(`Upkeep ${fmtMoney(d.upkeep * ECON_K)}/mo`);
     if (d.days) bits.push(`Builds in ${fmtDur(buildSec(t))}`);
     if (d.zone) bits.push(`Keep ${d.zone.r} tiles from ${d.zone.near.map(t => BUILD[t].name.toLowerCase() + 's').join(', ')}`);
+    const bad = clashSummary(t); if (bad) bits.push(`<span class="bad">${bad}</span>`);
     return `<b>${d.name}</b> · ${fmtMoney(d.cost)}<br>${d.desc}<div class="tipstats">${bits.join(' · ')}</div>${u.ok ? '' : `<div class="bad">${u.why}</div>`}`;
   },
   setTool(tool, type) {
@@ -356,7 +362,7 @@ const UI = {
     p.innerHTML = this['panel_' + this.tab]();
     if (this.tab === 'budget') this.bindBudget();
     if (this.tab === 'city') this.drawCharts();
-    if (this.tab === 'record') this.bindDark();
+    if (this.tab === 'record') { this.bindDark(); const ab = $('#abandon'); if (ab) ab.onclick = () => this.confirmAbandon(); }
     this.bindFolk(p);
     p.querySelectorAll('[data-goto]').forEach(el => el.onclick = () => { const b = BMAP.get(+el.dataset.goto); if (b) { centerOn(b.x + b.w / 2, b.y + b.h / 2); this.select(b); } });
   },
@@ -536,7 +542,10 @@ const UI = {
     return this.darkHTML() + `<section class="card"><h3>What your rival will say</h3>${atk.length ? atk.map(a => `<div class="row"><span>"The mayor ${a.line}"</span><b class="bad">−${a.v}</b></div>`).join('') : '<p class="muted small">Your record is clean, for now.</p>'}</section>
       <section class="card"><h3>Active policies & effects</h3>${mods.length ? mods.map(m => `<div class="row"><span>${esc(m.label)}</span><span class="${modApproval(m) >= 0 ? 'good' : 'bad'}">${m.approval ? fmtSigned(modApproval(m)) : ''} <small class="muted">${m.months < 0 ? 'permanent' : m.months + ' mo'}</small></span></div>`).join('') : '<p class="muted small">None yet.</p>'}</section>
       <section class="card"><h3>Decisions you made</h3>${(G.choices || []).length ? G.choices.slice().reverse().map(c => `<div class="row"><span>${esc(c.title)}</span><small>${esc(c.label)}</small></div>`).join('') : '<p class="muted small">None yet.</p>'}</section>
-      <section class="card"><h3>Recent news</h3>${G.log.slice(-12).reverse().map(l => `<div class="logl ${l.k}"><small>${MONTHS[l.m % 12]} Y${Math.floor(l.m / 12) + 1}</small> ${esc(l.t)}</div>`).join('') || '<p class="muted small">Quiet so far.</p>'}</section>`;
+      <section class="card"><h3>Recent news</h3>${G.log.slice(-12).reverse().map(l => `<div class="logl ${l.k}"><small>${MONTHS[l.m % 12]} Y${Math.floor(l.m / 12) + 1}</small> ${esc(l.t)}</div>`).join('') || '<p class="muted small">Quiet so far.</p>'}</section>
+      <section class="card"><h3>Start over</h3><p class="muted small">Leave ${esc(G.cityName)} and take an appointment somewhere new. The town stays behind, without you.</p>
+        ${(() => { const a = abandonedTowns(); return a.length ? `<p class="muted small">Towns you left: ${a.map(t => `<b>${esc(t.name)}</b> (${t.pop} people)`).join(', ')}</p>` : ''; })()}
+        <button class="btn danger" id="abandon">Abandon ${esc(G.cityName)}…</button></section>`;
   },
 
   darkHTML() {
@@ -609,6 +618,11 @@ const UI = {
       if (b.shift) lines.push(`<div class="row"><span>${CREW[b.shift].icon} ${CREW[b.shift].name}</span><b class="muted">${b.shift === 'night' ? 'costs more, noisy' : 'standard rate'}</b></div>`);
     }
     if (b.burn > 0) lines.push(`<div class="row bad"><span>ON FIRE</span><b>${fmtDur(b.burn * TICK_SEC)} until lost</b></div>`);
+    const myClash = (S.clashes || []).filter(c => c.off === b || c.vic === b);
+    if (myClash.length) {
+      const names = myClash.map(c => { const o = c.off === b ? c.vic : c.off; return BUILD[o.type].name.toLowerCase(); });
+      lines.push(`<div class="row bad"><span>${iconImg('grump')} Bad neighbours</span><b>${myClash.length}</b></div><p class="muted small">${[...new Set(myClash.map(c => c.rule.what))].join(' and ').replace(/^./, m => m.toUpperCase())}: next to ${[...new Set(names)].join(', ')}. Approval keeps falling until one of them goes.</p>`);
+    }
     if (b.type !== 'rubble') lines.push(`<div class="row"><span>Road link</span><b class="${b.conn ? 'good' : 'bad'}">${b.conn ? 'Connected' : 'Not connected'}</b></div>`);
     if (d.cap) {
       lines.push(`<div class="row"><span>Residents</span><b>${b.res} / ${b.cap || d.cap}</b></div>`);
@@ -661,25 +675,28 @@ const UI = {
     // only the headline gains and costs; the rest is for the player to discover
     const g = tags.filter(t => t[1].startsWith('pos')).slice(0, 2), c = tags.filter(t => !t[1].startsWith('pos')).slice(0, 2);
     const chip = t => `<span class="tag ${t[1]}">${esc(t[0])}</span>`;
-    return `<span class="gl"><em>Gain</em><span class="tags">${g.map(chip).join('') || '<span class="tag neu">Nothing</span>'}</span></span><span class="gl"><em>Cost</em><span class="tags">${c.map(chip).join('') || '<span class="tag neu">Nothing</span>'}</span></span>`;
+    return `<span class="gl"><em>Gain</em><span class="tags">${g.map(chip).join('') || '<span class="tag neu">Nothing you can count</span>'}</span></span><span class="gl"><em>Cost</em><span class="tags">${c.map(chip).join('') || '<span class="tag neu">Nothing</span>'}</span></span>`;
   },
   queueDecision(d) {
     this.enqueue(() => {
       sfx('note');
-      const fxs = d.choices.map(c => evalFx(c.fx));
+      const cast = (d.cast || d.castFrom) ? castFor(d) : null, cid = cast ? (d.castFrom || d.id) : null;
+      const k = moneyScale();
+      const fxs = d.choices.map(c => { const f = scaleFx(evalFx(c.fx), k); return cid ? Object.assign({}, f, { __cast: cid }) : f; });
       const kick = d.kicker || (d.chain ? 'Your earlier choice comes back' : 'A decision for the mayor');
-      const text = typeof d.text === 'function' ? d.text(S) : d.text;
-      this.card(`<div class="kicker">${iconImg(d.icon, 'ico big')} ${kick}</div><h2>${d.title}</h2><p>${text}</p>
-        ${d.voices ? `<div class="voices">${d.voices.map(v => `<blockquote>${voiceFace(v[0])}<div><span>${esc(v[0])}</span>${esc(v[1])}</div></blockquote>`).join('')}</div>` : ''}
-        <div class="choices">${d.choices.map((c, i) => `<button class="choice" data-i="${i}"><b>${c.label}</b>${this.optionHTML(fxTags(fxs[i], typeof c.tags === 'function' ? c.tags() : c.tags))}</button>`).join('')}</div>`, 'decision' + (d.kicker ? ' darkcard' : ''));
+      const text = fillCast(typeof d.text === 'function' ? d.text(S, cast) : d.text, cast);
+      const voices = (typeof d.voices === 'function' ? d.voices(cast) : d.voices) || null;
+      this.card(`<div class="kicker">${iconImg(d.icon, 'ico big')} ${kick}</div><h2>${fillCast(d.title, cast)}</h2><p>${text}</p>
+        ${voices ? `<div class="voices">${voices.map(v => { const sp = castSpeaker(v[0], cast); return `<blockquote>${sp.face || voiceFace(sp.name)}<div><span>${esc(sp.name)}</span>${esc(fillCast(v[1], cast))}</div></blockquote>`; }).join('')}</div>` : ''}
+        <div class="choices">${d.choices.map((c, i) => `<button class="choice" data-i="${i}"><b>${fillCast(c.label, cast)}</b>${this.optionHTML(fxTags(fxs[i], typeof c.tags === 'function' ? c.tags() : c.tags))}</button>`).join('')}</div>`, 'decision' + (d.kicker ? ' darkcard' : ''));
       document.querySelectorAll('.choice').forEach(btn => btn.onclick = () => {
         const i = +btn.dataset.i, c = d.choices[i];
         G.decided[d.id] = G.month;
         if (!d.chain) G.nextDecision = nowM() + rnd(DECISION_GAP[0], DECISION_GAP[1]);
-        (G.choices = G.choices || []).push({ m: G.month, title: d.title, label: c.label });
-        log(`${d.title}: ${c.label}`, 'info');
+        (G.choices = G.choices || []).push({ m: G.month, title: fillCast(d.title, cast), label: fillCast(c.label, cast) });
+        log(`${fillCast(d.title, cast)}: ${fillCast(c.label, cast)}`, 'info');
         applyEffects(fxs[i]);
-        folkDecision(d, c, fxs[i]);
+        if (c.folk) castEffects(c.folk, cast); else folkDecision(d, c, fxs[i]);
         if (G.gameOver) return;
         recompute(); this.close();
       });
@@ -745,14 +762,32 @@ const UI = {
       <button class="btn primary" id="again">Start a new run</button>`, 'election' + (E.kind === 'dark' ? ' darkcard' : ''));
     $('#again').onclick = () => { this.modalOpen = false; this.showIntro(); };
   },
+  confirmAbandon() {
+    if (!playing || G.gameOver) return;
+    this.enqueue(() => {
+      const n = S.pop, c = esc(G.cityName);
+      this.card(`<div class="kicker">${iconImg('warn', 'ico big')} Resignation</div><h2>Abandon ${c}?</h2>
+        <p>${n ? `<b>${n} people</b> live in ${c}. If you leave, nobody is coming to replace you. The town hall locks its doors, the budget stops, and they are on their own.` : `${c} is barely more than a station and a road. If you leave, it will not be here for long.`}</p>
+        <p>This cannot be undone. ${c} will be lost, and the Ministry will remember.</p>
+        <div class="btnrow"><button class="btn primary" id="stay">Stay in ${c}</button><button class="btn danger" id="leave">Abandon ${c}</button></div>`, 'election');
+      $('#stay').onclick = () => this.close();
+      $('#leave').onclick = () => { this.queue = []; abandonTown(); };
+    });
+  },
   showIntro() {
     this.queue = [];
     this.modalOpen = true; $('#modal').classList.add('show');
-    const names = ['New Harrow', 'Port Liora', 'Fairhaven', 'Ashbrook', 'Wrenfield', 'Saltmere', 'Larkspur', 'Emberly'];
+    const left = freshAbandon(), gone = abandonedTowns().map(t => t.name);
+    const names = ['New Harrow', 'Port Liora', 'Fairhaven', 'Ashbrook', 'Wrenfield', 'Saltmere', 'Larkspur', 'Emberly'].filter(n => !gone.includes(n));
+    const body = left
+      ? `<h2>${abandonedTowns().length > 1 ? 'Yet another appointment' : 'A second appointment'}</h2>
+      <p>Word of <b>${esc(left.name)}</b> reached the capital. After you left, ${abandonFate(left)}.</p>
+      <p>The Ministry has agreed, without enthusiasm, to give you another stretch of empty land. Every two years, its people vote. Try not to walk away from this one.</p>`
+      : `<h2>Mayor, the new land is yours</h2>
+      <p>The <b>States of the Frontier Republic</b> appoint you first mayor of the empty land beyond the western sea. Build a city people want to live in. Every two years, they vote.</p>`;
     this.card(`<div class="kicker">${iconImg('coin', 'ico big')} Ministry of Settlement · Letter of appointment</div>
-      <h2>Mayor, the new land is yours</h2>
-      <p>The <b>States of the Frontier Republic</b> appoint you first mayor of the empty land beyond the western sea. Build a city people want to live in. Every two years, they vote.</p>
-      <label class="namein"><span>Name your city</span><input id="cityIn" maxlength="22" value="${pick(names)}"></label>
+      ${body}
+      <label class="namein"><span>Name your city</span><input id="cityIn" maxlength="22" value="${pick(names.length ? names : ['New Harrow'])}"></label>
       <div class="btnrow"><button class="btn primary" id="start">Accept the appointment</button>${hasSave() ? '<button class="btn" id="cont">Continue saved city</button>' : ''}</div>
 `, 'intro');
     $('#start').onclick = () => { initAudio(); startNew(($('#cityIn').value || 'New Harrow').trim().slice(0, 22)); };
@@ -765,6 +800,7 @@ const UI = {
         <li><b>Roads first.</b> Every building must touch a road that links back to the railway station.</li>
         <li><b>Homes</b> fill up when citizens like you. They need <b>water</b>, <b>power</b>, <b>jobs</b>, <b>shops</b> and <b>food</b>.</li>
         <li><b>Services</b> (clinic, school, police, fire, parks) cover homes within their reach. Use the map-view button to see coverage.</li>
+        <li><b>Bad neighbours.</b> Nobody wants to live next to a sewage works, a coal plant or a factory wall, and the sick need quiet. You can build them side by side, but approval drops at once and keeps falling. An orange outline warns you while placing.</li>
         <li><b>Approval</b> drifts toward a target. The Approval tab shows every factor.</li>
         <li><b>Budget</b>: higher taxes fill the treasury but cost favour. Funding changes how well services work.</li>
         <li><b>People remember.</b> Every hard choice shows up in your approval, and rivals bring up your worst decisions at election time.</li>
@@ -786,8 +822,13 @@ const UI = {
     const at = face => { const dm = faceDims(t, face); return { x: this.hover.x - Math.floor((dm.w - 1) / 2), y: this.hover.y - Math.floor((dm.h - 1) / 2), w: dm.w, h: dm.h, face }; };
     if (!ROTATES.has(t)) return at(0);
     if (this.rot != null) return at(this.rot);
-    // auto: the first side (south, east, west, north) with a road at the front door; linked roads first
-    for (const live of [true, false]) for (const f of FACE_ORDER) { const r = at(f); if (world.sideRoad(r.x, r.y, r.w, r.h, f, live)) return Object.assign(r, { auto: true }); }
+    // auto: the side with the most road along its front, linked roads first; ties go south, east, west, north.
+    // Long buildings change shape when they turn, so a road on one side can also graze a corner of another shape.
+    for (const live of [true, false]) {
+      let best = null, most = 0;
+      for (const f of FACE_ORDER) { const r = at(f), n = world.sideRoad(r.x, r.y, r.w, r.h, f, live); if (n > most) { most = n; best = r; } }
+      if (best) return Object.assign(best, { auto: true });
+    }
     return Object.assign(at(0), { auto: true });
   },
   roadPath(a, b) {
@@ -836,6 +877,14 @@ const UI = {
       }
       const t = world.touchesRoad({ x: p.x, y: p.y, w: d.w, h: d.h });
       const zb = zoningBlock(this.buildType, p.x, p.y, p.face);
+      const cl = clashesAt(this.buildType, p.x, p.y, d.w, d.h);
+      if (cl.length) {
+        // neighbours who would hate it: outline them, and tint the plot amber
+        ctx.lineWidth = 1.5 * z; ctx.setLineDash([3, 2]); ctx.strokeStyle = 'rgba(255,150,40,0.95)'; ctx.fillStyle = 'rgba(255,140,30,0.18)';
+        for (const c of cl) { ctx.fillRect(c.b.x * T, c.b.y * T, c.b.w * T, c.b.h * T); ctx.strokeRect(c.b.x * T + 0.5, c.b.y * T + 0.5, c.b.w * T - 1, c.b.h * T - 1); }
+        ctx.setLineDash([]); ctx.fillStyle = 'rgba(255,140,30,0.3)'; ctx.fillRect(p.x * T, p.y * T, d.w * T, d.h * T);
+      }
+      const clNote = cl.length ? ` · ⚠ ${cl.length} neighbour${cl.length > 1 ? 's' : ''} will hate ${[...new Set(cl.map(c => c.rule.what))].join(', ')}` : '';
       if (d.zone) {
         // show the no-go areas around schools and other protected buildings
         ctx.lineWidth = 1.5 * z; ctx.setLineDash([3, 3]);
@@ -848,7 +897,7 @@ const UI = {
         ctx.setLineDash([]);
         if (zb) { ctx.fillStyle = 'rgba(240,70,50,0.45)'; ctx.fillRect(p.x * T, p.y * T, d.w * T, d.h * T); }
       }
-      this.cursorText = `${d.name}${ROTATES.has(this.buildType) ? ` ${FACE_ARROW[p.face]}${p.auto ? '' : ' (Q/E)'}` : ''} · ${fmtMoney(cost)}${f.clear ? ' incl. clearing' : ''} · ${fmtDur(buildSec(this.buildType))}${!f.ok ? ' · ' + f.reason : zb ? ' · ' + zb : cost > G.money ? ' · not enough money' : !t.conn ? ' · needs a linked road' : ' · ' + this.crewNote([{ x: p.x, y: p.y, w: d.w, h: d.h }], nextToLiveRoad(p.x, p.y, d.w, d.h) ? 1 : 0, true)}`;
+      this.cursorText = `${d.name}${ROTATES.has(this.buildType) ? ` ${FACE_ARROW[p.face]}${p.auto ? '' : ' (Q/E)'}` : ''} · ${fmtMoney(cost)}${f.clear ? ' incl. clearing' : ''} · ${fmtDur(buildSec(this.buildType))}${!f.ok ? ' · ' + f.reason : zb ? ' · ' + zb : cost > G.money ? ' · not enough money' : !t.conn ? ' · needs a linked road' : ' · ' + this.crewNote([{ x: p.x, y: p.y, w: d.w, h: d.h }], nextToLiveRoad(p.x, p.y, d.w, d.h) ? 1 : 0, true)}${clNote}`;
       return;
     }
     if (this.tool === 'bulldoze') {
@@ -965,6 +1014,16 @@ const UI = {
 const keys = {};
 
 // what the little markers over buildings mean, for the hover text
+// "Keep away from homes, schools (5 tiles)" in the building tooltips
+function clashSummary(t) {
+  const out = [];
+  for (const c of CLASH) {
+    const other = c.a.includes(t) ? c.b : c.b.includes(t) ? c.a : null; if (!other) continue;
+    const nm = [...new Set(other.map(x => HOMES.includes(x) ? 'homes' : BUILD[x].name.toLowerCase().replace(/([^s])$/, '$1s')))];
+    out.push(`${nm.length > 4 ? nm.slice(0, 4).join(', ') + ' and more' : nm.join(', ')} (${c.r} tiles)`);
+  }
+  return out.length ? 'Keep away from ' + out.join('; ') : '';
+}
 function keptAwake(b) { return !!(R.noisy && R.noisy.includes(b) && isNightHour(hourNow())); }
 function markerNote(b) {
   if (keptAwake(b)) return "Can't sleep: a night crew is working nearby";

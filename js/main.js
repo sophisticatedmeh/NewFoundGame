@@ -3,8 +3,36 @@
 let lastT = performance.now(), acc = 0;
 
 let playing = false; // true once a real game is on, not the backdrop behind the welcome letter
-function startNew(name) { playing = true; newGame(name); afterLoad(); if (!tutDone()) Tut.start(); else notify(`Welcome to ${G.cityName}, Mayor. Start by laying a road off the station road.`, 'info'); }
-function continueGame() { playing = true; if (!loadGame()) { notify('That save could not be loaded.', 'bad'); return; } afterLoad(); if (G.tut) Tut.show(); notify(`Welcome back to ${G.cityName}.`, 'info'); }
+function startNew(name) {
+  playing = true; newGame(name); afterLoad();
+  // the town you walked out on is not forgotten: word of it reaches the new one
+  const left = freshAbandon();
+  if (left) { G.pending.push({ at: nowM() + 0.25, title: `News from ${left.name}`, text: abandonNews(left), good: false }); markAbandonSeen(); }
+  if (!tutDone()) Tut.start(); else notify(`Welcome to ${G.cityName}, Mayor. Start by laying a road off the station road.`, 'info');
+}
+function continueGame() { playing = true; if (!loadGame()) { playing = false; notify('That save could not be loaded.', 'bad'); return false; } afterLoad(); if (G.tut) Tut.show(); notify(`Welcome back to ${G.cityName}.`, 'info'); return true; }
+
+// ---- walking away from a town ----
+const ABANDON_KEY = 'newfound_abandoned';
+function abandonedTowns() { try { return JSON.parse(localStorage.getItem(ABANDON_KEY)) || []; } catch (e) { return []; } }
+function freshAbandon() { const a = abandonedTowns(); const t = a[a.length - 1]; return t && !t.seen ? t : null; }
+function markAbandonSeen() { const a = abandonedTowns(); if (a.length) { a[a.length - 1].seen = true; try { localStorage.setItem(ABANDON_KEY, JSON.stringify(a)); } catch (e) { } } }
+function abandonFate(t) {
+  if (t.pop < 15) return `the few settlers in ${t.name} packed their bags and caught the next train out`;
+  if (t.pop < 120) return `the ${t.pop} people of ${t.name} woke to an empty town hall. The trains stopped calling within the season`;
+  return `the ${t.pop} people of ${t.name} had no mayor, no budget and nobody to call. The shops are boarded up now`;
+}
+function abandonNews(t) {
+  return t.pop < 15 ? `A traveller brings word of ${t.name}: the station is shuttered, and the road you laid is already grown over.`
+    : `A family off the morning train says they came from ${t.name}. "After the mayor left, the well ran dry and nobody came to fix it," the father says. "We hear you're the same mayor." They took a room anyway.`;
+}
+function abandonTown() {
+  const a = abandonedTowns();
+  a.push({ name: G.cityName, pop: S.pop, years: +(G.month / 12).toFixed(1), term: G.term, seen: false });
+  try { localStorage.setItem(ABANDON_KEY, JSON.stringify(a.slice(-12))); localStorage.removeItem(SAVE_KEY); } catch (e) { }
+  playing = false; UI.setSpeed(0);
+  UI.showIntro();
+}
 function afterLoad() {
   const c = document.getElementById('coach'); if (c) c.remove();
   bakeAll(); R.agents = []; R.particles = []; R.noisy = []; acc = 0;
@@ -61,7 +89,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   await step(0.8, 'Drawing the map', () => { initRender(); UI.init(); });
   // a living backdrop behind the appointment letter
   await step(0.92, 'Raising the first houses', () => { newGame('New Harrow'); seedDemo(); afterLoad(); R.zoom = 3; centerOn(HALL.x + 1.5, HALL.y + 1); });
-  UI.showIntro();
+  // a returning mayor goes straight back to their city; the letter of appointment is for new ones
+  if (hasSave()) SP.onBegin = () => { if (!continueGame()) UI.showIntro(); };
+  else UI.showIntro();
   requestAnimationFrame(frame);
   SP.ready();
 });

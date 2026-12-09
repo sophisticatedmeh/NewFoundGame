@@ -56,4 +56,7 @@ function newCanvas(w, h) { const c = document.createElement('canvas'); c.width =
 
 const FIRST = ['Ada', 'Bram', 'Cora', 'Dev', 'Elif', 'Finn', 'Gita', 'Hugo', 'Iris', 'Jonas', 'Kemi', 'Lars', 'Maya', 'Nico', 'Oona', 'Pavel', 'Quinn', 'Rosa', 'Sami', 'Tomas', 'Uma', 'Vera', 'Wes', 'Yara', 'Zane', 'Anya', 'Ravi', 'Lena', 'Omar', 'Priya', 'Mateo', 'Hana'];
 const LAST = ['Fairweather', 'Holloway', 'Ashdown', 'Brennan', 'Castellan', 'Dunmore', 'Everett', 'Greaves', 'Hartley', 'Iverson', 'Kettering', 'Lockwood', 'Marsh', 'Northcott', 'Okafor', 'Penhallow', 'Quill', 'Redfern', 'Sterling', 'Thorne', 'Underhill', 'Vance', 'Whitlock', 'Yardley', 'Mehta', 'Novak', 'Sato', 'Reyes'];
-const randName = () => pick(FIRST) + ' ' + pick(LAST);
+const FIRST_F = ['Ada', 'Cora', 'Elif', 'Gita', 'Iris', 'Kemi', 'Maya', 'Oona', 'Rosa', 'Uma', 'Vera', 'Yara', 'Anya', 'Lena', 'Priya', 'Hana'];
+const FIRST_M = ['Bram', 'Dev', 'Finn', 'Hugo', 'Jonas', 'Lars', 'Nico', 'Pavel', 'Sami', 'Tomas', 'Wes', 'Zane', 'Ravi', 'Omar', 'Mateo'];
+// fem: true or false picks a name to match; leave it out for any name
+const randName = fem => pick(fem === true ? FIRST_F : fem === false ? FIRST_M : FIRST) + ' ' + pick(LAST);

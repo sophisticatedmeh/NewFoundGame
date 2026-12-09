@@ -867,6 +867,24 @@ function spTent(v) {
   p.rect(1, 14, 18, 1, shade(col, -0.3));
   return finalize(p, '#2a3444');
 }
+// a settler's tent: patched canvas on crooked poles, nothing like the Republic's tidy blue ones
+function spCampTent(v) {
+  const p = new P(20, 16, 1700 + v);
+  const col = ['#c9b48a', '#b59a70', '#a8946e'][v % 3], patch = ['#8f7a5a', '#d6c49e', '#9a6a4a'][(v + 1) % 3];
+  for (let y = 0; y < 10; y++) { const hw = Math.round(1 + y * 0.9) + (v === 2 && y > 6 ? 1 : 0); p.rect(10 - hw, 4 + y, hw * 2 + 1, 1, y % 4 === 1 ? shade(col, -0.1) : col); }
+  p.rect(6 + v, 9, 3, 3, patch); p.rect(12, 7 - (v & 1), 2, 2, patch);
+  p.rect(9, 8, 3, 6, '#2a2016');
+  p.rect(10, 1, 1, 4, '#6a5038'); if (v === 1) p.rect(2, 12, 1, 3, '#6a5038');
+  p.rect(1, 14, 18, 1, shade(col, -0.35));
+  return finalize(p, '#3a2c1c');
+}
+function spGrave(v) {
+  const p = new P(8, 10, 1800 + v);
+  p.rect(1, 8, 6, 2, '#5a4a30');
+  if (v) { p.rect(3, 1, 2, 8, '#d8d0bc'); p.rect(1, 3, 6, 2, '#d8d0bc'); }
+  else { p.rect(2, 2, 4, 7, '#a8a296'); p.rect(3, 1, 2, 1, '#a8a296'); p.rect(3, 4, 2, 1, '#6a665e'); }
+  return finalize(p, '#2a2420');
+}
 function spPlaza() {
   const up = 10, W = 48, H = 48 + up, p = new P(W, H, 1500);
   // paving
@@ -923,6 +941,8 @@ function buildSprites() {
   S.solar = [spSolar()]; S.sewage = [spSewage()]; S.townhall = [spTownHall()];
   S.bar = [spBar(0), spBar(1)]; S.stripclub = [spClub(0)]; S.university = [spUniversity()]; S.barracks = [spBarracks()]; S.chapel = [spChapel()];
   S.tent = [0, 1, 2].map(spTent);
+  S.campTent = [0, 1, 2].map(spCampTent);
+  S.grave = [0, 1].map(spGrave);
   for (const t in NEW_VARIANTS) S[t] = Array.from({ length: NEW_VARIANTS[t] }, (_, v) => spTurned(t, v, 1, 0));
   S.plaza = [spPlaza()];
   buildBorderSprites();
