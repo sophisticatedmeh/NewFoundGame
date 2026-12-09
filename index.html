@@ -8,8 +8,63 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="preload" as="image" href="img/splash.png">
 </head>
 <body>
+<div id="splash" role="dialog" aria-modal="true" aria-labelledby="spName">
+  <img class="sp-art" src="img/splash.png" alt="" decoding="async" onload="this.classList.add('in')">
+  <div class="sp-shade"></div>
+  <div class="sp-title">
+    <h1 id="spName" class="sp-name" data-text="NEWFOUND">NEWFOUND</h1>
+    <p class="sp-sub">Mayor of the Frontier</p>
+  </div>
+  <div class="sp-foot">
+    <div class="sp-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="spFill"></i></div>
+    <p id="spMsg" class="sp-msg" aria-live="polite">Unpacking the crates</p>
+    <button id="spGo" class="sp-go" hidden>Click anywhere to begin</button>
+  </div>
+</div>
+<script>
+// Loading screen: shows the title and artwork while the game's scripts arrive and the town is drawn.
+(function () {
+  const el = document.getElementById('splash'), fill = document.getElementById('spFill'), bar = fill.parentNode;
+  const msg = document.getElementById('spMsg'), go = document.getElementById('spGo');
+  const t0 = performance.now(), SCRIPTS = 13, LINES = ['Unpacking the crates', 'Reading the land charter', 'Surveying the frontier', 'Laying the station road'];
+  let got = 0, now = 0, ready = false, gone = false;
+  // the title waits for its pixel font, so it never flashes in a fallback face
+  Promise.race([document.fonts ? document.fonts.load('700 64px "Pixelify Sans"') : 0, new Promise(r => setTimeout(r, 1800))])
+    .then(() => el.classList.add('font'));
+  document.addEventListener('load', e => {
+    if (e.target.tagName !== 'SCRIPT' || !e.target.src) return;
+    got++; set(0.04 + 0.56 * got / SCRIPTS, LINES[Math.min(LINES.length - 1, Math.floor(got / SCRIPTS * LINES.length))]);
+  }, true);
+  function set(p, text) {
+    now = Math.max(now, Math.min(1, p)); fill.style.width = (now * 100).toFixed(1) + '%';
+    bar.setAttribute('aria-valuenow', Math.round(now * 100)); if (text) msg.textContent = text;
+  }
+  function begin(e) {
+    if (!ready || gone) return;
+    if (e && e.type === 'keydown') { if (e.repeat || ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; e.preventDefault(); e.stopImmediatePropagation(); }
+    gone = true; el.classList.add('out');
+    if (window.initAudio) initAudio();
+    window.removeEventListener('keydown', begin, true);
+    setTimeout(() => { el.remove(); const s = document.getElementById('start'); if (s) s.focus({ preventScroll: true }); }, 650);
+  }
+  window.Splash = {
+    set,
+    ready() {
+      set(1, 'Lighting the lamps');
+      const wait = Math.max(0, 1400 - (performance.now() - t0));
+      setTimeout(() => {
+        ready = true; el.classList.add('done'); go.hidden = false;
+        if (matchMedia('(hover: none)').matches) go.textContent = 'Tap anywhere to begin';
+      }, wait);
+    },
+  };
+  el.addEventListener('click', begin);
+  window.addEventListener('keydown', begin, true);
+})();
+</script>
 <canvas id="view" aria-label="City map"></canvas>
 
 <header id="hud">

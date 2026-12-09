@@ -53,12 +53,15 @@ function frame(now) {
 // save when the tab is closed or hidden, so a long month is never lost
 window.addEventListener('pagehide', () => { if (playing) saveGame(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && playing) saveGame(); });
-window.addEventListener('DOMContentLoaded', () => {
-  buildSprites();
-  initRender();
-  UI.init();
+window.addEventListener('DOMContentLoaded', async () => {
+  // each step yields a moment so the loading bar can move between them
+  const SP = window.Splash || { set() {}, ready() {} };
+  const step = async (p, text, fn) => { SP.set(p, text); await new Promise(r => setTimeout(r, 20)); fn(); };
+  await step(0.64, 'Painting the townsfolk', buildSprites);
+  await step(0.8, 'Drawing the map', () => { initRender(); UI.init(); });
   // a living backdrop behind the appointment letter
-  newGame('New Harrow'); seedDemo(); afterLoad(); R.zoom = 3; centerOn(HALL.x + 1.5, HALL.y + 1);
+  await step(0.92, 'Raising the first houses', () => { newGame('New Harrow'); seedDemo(); afterLoad(); R.zoom = 3; centerOn(HALL.x + 1.5, HALL.y + 1); });
   UI.showIntro();
   requestAnimationFrame(frame);
+  SP.ready();
 });
