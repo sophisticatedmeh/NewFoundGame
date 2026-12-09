@@ -612,6 +612,7 @@ const UI = {
     if (b.type !== 'rubble') lines.push(`<div class="row"><span>Road link</span><b class="${b.conn ? 'good' : 'bad'}">${b.conn ? 'Connected' : 'Not connected'}</b></div>`);
     if (d.cap) {
       lines.push(`<div class="row"><span>Residents</span><b>${b.res} / ${b.cap || d.cap}</b></div>`);
+      if (keptAwake(b)) lines.push(`<div class="row bad"><span>${iconImg('grump')} Can't sleep</span><b>Night crew nearby</b></div><p class="muted small">Building work within ${NOISE_R} tiles is keeping them up, which costs approval. Work you order by day is quiet at night.</p>`);
       if (b.cov) lines.push(`<div class="covs">${SERVICES.map(sv => `<span class="${b.cov[sv] ? 'on' : ''}">${SERVICE_NAMES[sv]}</span>`).join('')}</div>`);
       if (b.type === 'house' && b.level === 1) lines.push(`<p class="muted small">Upgrades to a townhouse when full, near 3+ services, with clean air.</p>`);
     }
@@ -767,7 +768,7 @@ const UI = {
         <li><b>Approval</b> drifts toward a target. The Approval tab shows every factor.</li>
         <li><b>Budget</b>: higher taxes fill the treasury but cost favour. Funding changes how well services work.</li>
         <li><b>People remember.</b> Every hard choice shows up in your approval, and rivals bring up your worst decisions at election time.</li>
-        <li><b>Day or night.</b> Crews work when you order them. By day, work beside busy roads means detours and angry commuters; at night it costs more and keeps neighbours awake.</li>
+        <li><b>Day or night.</b> Crews work when you order them. By day, work beside busy roads means detours and angry commuters; at night it costs more and keeps neighbours awake: a storm cloud over a home means its family can't sleep.</li>
         <li><b>Nightlife</b> unlocks as the city grows. Saloons and clubs must stay away from schools, and too many feed organised crime.</li>
         <li><b>Darker roads</b> exist. Hard-line choices build Authority, and the Republic watches. The Record tab shows where you stand.</li></ul>
         <p class="small"><b>Keys:</b> WASD or arrows pan · scroll or +/− zoom · Space pause · 1/2/3 speed · R road · B bulldoze · Q/E turn a building · Esc cancel</p>
@@ -906,7 +907,9 @@ const UI = {
       this.hoverB = this.tool === 'select' && !this.hoverCit ? pickBuildingAt(t.wx, t.wy) : null;
       cv.style.cursor = this.hoverCit ? 'pointer' : this.tool === 'select' ? 'default' : 'crosshair';
       const ct = $('#ctext');
-      if (this.cursorText && this.tool !== 'select') { ct.textContent = this.cursorText; ct.style.display = 'block'; ct.style.left = (e.clientX + 16) + 'px'; ct.style.top = (e.clientY + 18) + 'px'; }
+      const note = this.tool === 'select' && !(this.drag && this.drag.moved) && this.hoverB ? markerNote(this.hoverB) : '';
+      const tip = this.tool !== 'select' ? this.cursorText : note;
+      if (tip) { ct.textContent = tip; ct.style.display = 'block'; ct.style.left = (e.clientX + 16) + 'px'; ct.style.top = (e.clientY + 18) + 'px'; }
       else ct.style.display = 'none';
     });
     const up = e => {
@@ -961,6 +964,13 @@ const UI = {
 };
 const keys = {};
 
+// what the little markers over buildings mean, for the hover text
+function keptAwake(b) { return !!(R.noisy && R.noisy.includes(b) && isNightHour(hourNow())); }
+function markerNote(b) {
+  if (keptAwake(b)) return "Can't sleep: a night crew is working nearby";
+  if (b.prog >= 1 && !b.conn && b.type !== 'rubble') return 'No road link to the station';
+  return '';
+}
 function notify(text, kind) { UI.toast(text, kind); log(text, kind); }
 function log(t, k) { if (!G) return; G.log.push({ m: G.month, t, k: k || 'info' }); if (G.log.length > 60) G.log.shift(); }
 

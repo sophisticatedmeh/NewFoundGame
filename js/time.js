@@ -131,6 +131,11 @@ function crewDay() {
   const shift = shiftOnDay(G.day);
   const live = crewDisturbance(shift);
   R.noisy = shift === 'night' ? live.homes : [];
+  // the first time it happens, say what the storm clouds over homes mean
+  if (R.noisy.length && !G.seenNoise && isNightHour(hourNow()) && typeof playing !== 'undefined' && playing) {
+    G.seenNoise = true;
+    notify(`The storm clouds mean a night crew is keeping ${R.noisy.length === 1 ? 'a home' : R.noisy.length + ' homes'} awake. It costs approval; order work near homes by day.`, 'info');
+  }
   const before = G.cw.traffic + G.cw.noise;
   G.cw.traffic = G.cw.traffic * 0.93 + live.traffic * 0.07;
   G.cw.noise = G.cw.noise * 0.93 + live.noise * 0.07;
