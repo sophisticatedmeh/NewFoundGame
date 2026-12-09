@@ -26,15 +26,30 @@ function abandonNews(t) {
   return t.pop < 15 ? `A traveller brings word of ${t.name}: the station is shuttered, and the road you laid is already grown over.`
     : `A family off the morning train says they came from ${t.name}. "After the mayor left, the well ran dry and nobody came to fix it," the father says. "We hear you're the same mayor." They took a room anyway.`;
 }
-function abandonTown() {
-  const a = abandonedTowns();
-  a.push({ name: G.cityName, pop: S.pop, years: +(G.month / 12).toFixed(1), term: G.term, seen: false });
-  try { localStorage.setItem(ABANDON_KEY, JSON.stringify(a.slice(-12))); localStorage.removeItem(SAVE_KEY); } catch (e) { }
+// Walking out on empty towns, one after another, wastes the Republic's time. The fourth in a row is the last.
+// Leaving people behind is worse: five towns deserted with people in them, and the Republic hangs you for it.
+// Running off with the treasury is worse still: the marshals come for you at once.
+const STRIKE_KEY = 'newfound_strikes', STRIKES_OUT = 4, DESERT_KEY = 'newfound_deserted', DESERT_OUT = 5;
+function strikes() { return +(localStorage.getItem(STRIKE_KEY) || 0); }
+function desertions() { return +(localStorage.getItem(DESERT_KEY) || 0); }
+function resetStrikes() { try { localStorage.removeItem(STRIKE_KEY); localStorage.removeItem(DESERT_KEY); } catch (e) { } }
+function abandonTown(take) {
+  const a = abandonedTowns(), pop = S.pop, empty = pop === 0;
+  const loot = take ? Math.max(0, Math.round(G.money)) : 0;
+  const n = empty ? strikes() + 1 : 0, d = !empty && !take ? desertions() + 1 : desertions();
+  a.push({ name: G.cityName, pop, years: +(G.month / 12).toFixed(1), term: G.term, seen: false, ...(loot ? { took: loot } : {}) });
+  try { localStorage.setItem(ABANDON_KEY, JSON.stringify(a.slice(-12))); localStorage.setItem(STRIKE_KEY, n); localStorage.setItem(DESERT_KEY, d); localStorage.removeItem(SAVE_KEY); } catch (e) { }
   playing = false; UI.setSpeed(0);
+  if (take) return UI.showSentence('embezzled', { town: G.cityName, loot, pop });
+  if (n >= STRIKES_OUT) return UI.showSentence('wasted', { towns: a.slice(-n) });
+  if (d >= DESERT_OUT) return UI.showSentence('deserter', { towns: a.filter(t => t.pop > 0 && !t.took).slice(-d) });
   UI.showFile(() => UI.showIntro());
 }
+// after the sentence the slate is wiped: the next mayor gets the first letter, as if none of it happened
+function wipeAbandoned() { try { localStorage.removeItem(ABANDON_KEY); } catch (e) { } resetStrikes(); }
 function afterLoad() {
   const c = document.getElementById('coach'); if (c) c.remove();
+  const ts = document.getElementById('toasts'); if (ts) ts.innerHTML = ''; // notices from the last town stay with it
   bakeAll(); R.agents = []; R.particles = []; R.noisy = []; acc = 0;
   centerOn(HALL.x + 1.5, HALL.y + 2);
   UI.queue = []; UI.modalOpen = false; document.getElementById('modal').classList.remove('show');

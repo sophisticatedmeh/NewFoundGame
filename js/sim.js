@@ -103,6 +103,7 @@ function tryBuild(type, x, y, silent, face) {
   const nb = placeBuilding(type, x, y, false, face); if (nb && nb.prog < 1) nb.shift = shiftNow();
   if (type !== 'road') sfx('build');
   if (type === 'barracks') { applyDark({ authority: 4, suspicion: 8 }); notify('The Republic takes note of your new militia barracks.', 'info'); }
+  if (nb && clashesAt(type, nb.x, nb.y, nb.w, nb.h).length) { S.clashes = findClashes(); neighbourGrudges(false); } // the neighbours hear at once
   return true;
 }
 function bulldozeAt(x, y) {
@@ -399,12 +400,14 @@ function announceUnlocks() {
   }
 }
 // every pair of finished buildings that should never have been built side by side
+// a building counts from the day it is placed: people object to the plans, not just the finished works
+const standing = b => b.type !== 'rubble';
 function findClashes(list = G.buildings) {
   const out = [];
   for (const a of list) {
-    if (!a.active) continue;
+    if (!standing(a)) continue;
     for (const b of G.buildings) {
-      if (b === a || !b.active || b.id < a.id && list === G.buildings) continue;
+      if (b === a || !standing(b) || b.id < a.id && list === G.buildings) continue;
       const m = clashRule(a.type, b.type); if (!m) continue;
       if (rectGap(b, a.x, a.y, a.w, a.h) >= m.rule.r) continue;
       const off = m.off === 'a' ? a : b, vic = off === a ? b : a;
@@ -417,14 +420,14 @@ function findClashes(list = G.buildings) {
 function clashesAt(type, x, y, w, h) {
   const out = [];
   for (const b of G.buildings) {
-    if (b.type === 'rubble' || b.prog < 1) continue;
+    if (!standing(b)) continue;
     const m = clashRule(type, b.type); if (!m || rectGap(b, x, y, w, h) >= m.rule.r) continue;
     out.push({ b, rule: m.rule });
   }
   return out;
 }
 // a new clash costs approval at once, and the neighbours keep grumbling every day until it is fixed
-function neighbourGrudges() {
+function neighbourGrudges(daily = true) {
   const seen = G.clashSeen || (G.clashSeen = {}), now = {};
   let fresh = [];
   for (const c of S.clashes || []) { now[c.key] = 1; if (!seen[c.key]) fresh.push(c); }
@@ -437,7 +440,7 @@ function neighbourGrudges() {
     if (f.length && typeof boardPost === 'function') boardPost(pick(f), c.rule.say, -1, 'clash');
   }
   const n = (S.clashes || []).length;
-  if (n) swingFactions(-Math.min(0.6, 0.08 * n)); // about 2.4 points a month for each pair, on top of the lower target
+  if (n && daily) swingFactions(-Math.min(0.6, 0.08 * n)); // about 2.4 points a month for each pair, on top of the lower target
 }
 function dailyTick() {
   migrate(); dirty = true;
@@ -731,6 +734,7 @@ function endGame(reason, res) {
   if (G.gameOver) return;
   G.gameOver = { reason, res };
   recordEnding(reason);
+  if (typeof resetStrikes === 'function') resetStrikes(); // seeing a town through to the end clears your name
   try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
   const e = ENDINGS[reason];
   if (e && e.burn) {

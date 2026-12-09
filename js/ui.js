@@ -186,6 +186,7 @@ const UI = {
     this.buildDock();
     document.querySelectorAll('#speed button').forEach(b => b.onclick = () => this.setSpeed(+b.dataset.s));
     document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { this.tab = b.dataset.t; this.renderPanel(); });
+    $('#newGame').onclick = () => this.confirmAbandon();
     $('#panelToggle').onclick = () => { this.panelOpen = !this.panelOpen; $('#side').classList.toggle('closed', !this.panelOpen); };
     const openApproval = () => { this.tab = 'approval'; this.panelOpen = true; $('#side').classList.remove('closed'); this.renderPanel(); };
     $('#apChip').onclick = openApproval;
@@ -799,7 +800,7 @@ const UI = {
   showGameOver() {
     const g = G.gameOver, years = (G.month / 12).toFixed(1), E = ENDINGS[g.reason] || ENDINGS.lost;
     const head = typeof E.title === 'function' ? E.title() : E.title, why = E.text();
-    const found = endingsFound().length, total = Object.keys(ENDINGS).length;
+    const found = endingsFound().length, total = Object.keys(ENDINGS).filter(k => !ENDINGS[k].secret || endingsFound().includes(k)).length;
     this.queue = [];
     this.modalOpen = true; $('#modal').classList.add('show');
     this.card(`<div class="kicker">${iconImg(E.icon || 'warn', 'ico big')} ${E.kind === 'dark' ? 'A dark victory' : E.kind === 'win' ? 'Retired' : 'Game over'}</div><h2>${head}</h2><p>${why}</p>
@@ -823,23 +824,91 @@ const UI = {
   // abandoning a town: the Ministry reads you its file before it offers you another
   showFile(next) {
     this.queue = []; this.modalOpen = true; $('#modal').classList.add('show');
-    this.card(`<div class="kicker">${iconImg('book', 'ico big')} Ministry of Settlement · Closing file</div><h2>${esc(G.cityName)}</h2>
+    this.card(`${this.seal()}<div class="kicker">${iconImg('book', 'ico big')} Ministry of Settlement · Closing file</div><h2>${esc(G.cityName)}</h2>
       ${this.recordHTML(moralRecord(), { title: 'What the file says', max: 7 })}
       <button class="btn primary" id="ok">Read the Ministry's letter</button>`, 'election');
     $('#ok').onclick = () => { this.modalOpen = false; next(); };
   },
+  // The three secret endings. Each starts with a card, plays its cutscene, and ends on the gallows.
+  //  wasted:    four empty towns in a row
+  //  deserter:  five towns left with people in them
+  //  embezzled: ran off with a town's treasury
+  showSentence(kind, d) {
+    recordEnding(kind); wipeAbandoned(); // the slate is wiped now, so closing the game here still sends you back to the first letter
+    const word = n => ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'][n] || String(n);
+    const Word = n => word(n).charAt(0).toUpperCase() + word(n).slice(1);
+    const names = ts => { const l = ts.map(t => `<b>${esc(t.name)}</b>`), last = l.pop(); return l.length ? `${l.join(', ')} and ${last}` : last; };
+    const towns = d.towns || [], people = towns.reduce((s, t) => s + (t.pop || 0), 0), c = esc(G.cityName);
+    const open = {
+      wasted: {
+        kicker: 'Ministry of Settlement · Warrant of arrest', title: 'The marshals are waiting', go: 'Go quietly', seal: true,
+        body: `<p>You never reached the station. Two marshals in grey coats were waiting on the platform at ${c}, with a warrant and your photograph.</p>
+          <p>${Word(towns.length)} appointments. ${Word(towns.length)} empty towns: ${names(towns)}. Not one settler in any of them. The Republic paid for the land, the surveys and the railway tickets, and you walked away from every one.</p>
+          <p class="margin-note"><i>Charge: wasting the time of the Frontier Republic.</i></p>`,
+      },
+      deserter: {
+        kicker: 'Ministry of Settlement · Warrant of arrest', title: 'The marshals are waiting', go: 'Go quietly', seal: true,
+        body: `<p>You never reached the station. Two marshals in grey coats were waiting on the platform at ${c}, with a warrant and a list of names.</p>
+          <p>${Word(towns.length)} towns: ${names(towns)}. <b>${people} people</b> who woke up to a locked town hall, a budget nobody would sign and no one to call. You were warned.</p>
+          <p class="margin-note"><i>Charge: deserting the people of the Frontier Republic.</i></p>`,
+      },
+      embezzled: {
+        kicker: 'The night train', title: 'You took the money and ran', go: 'Keep running', seal: false,
+        body: `<p><b>${fmtMoney(d.loot)}</b> from the treasury of ${c}, stuffed into a carpet bag. You were on the night train before the town hall clock struck twelve.</p>
+          <p>In the morning, <b>${d.pop} people</b> found the safe open and the mayor gone. Somebody wired the capital before breakfast.</p>`,
+      },
+    }[kind];
+    this.queue = []; this.modalOpen = true; $('#modal').classList.add('show');
+    this.card(`${open.seal ? this.seal() : ''}<div class="kicker">${iconImg('warn', 'ico big')} ${open.kicker}</div>
+      <h2>${open.title}</h2>${open.body}
+      <button class="btn primary" id="ok">${open.go}</button>`, 'election darkcard');
+    const end = {
+      wasted: {
+        text: `<p>The trial took eleven minutes. The clerk who had stamped all ${word(towns.length)} of your letters of appointment read them aloud, one by one, and the jury did not leave the room.</p>
+          <p>You spent the winter in the capital's prison, writing appeals the Ministry filed without opening. The sentence was carried out at dawn, on the gallows in the Ministry courtyard.</p>`,
+        rows: [['Towns abandoned in a row', towns.length], ['Settlers in them', 0]],
+      },
+      deserter: {
+        text: `<p>The trial took a whole afternoon, because the prosecutor read out every name. ${people} of them, from ${names(towns)}. Some had written letters. Some had come to the capital to say it themselves.</p>
+          <p>The jury was out for four minutes. The sentence was carried out at dawn, on the gallows in the Ministry courtyard.</p>`,
+        rows: [['Towns deserted', towns.length], ['People left behind', people]],
+      },
+      embezzled: {
+        text: `<p>The marshals brought you back in irons, with the carpet bag. The jury was shown the money, counted out on the table in front of them: ${fmtMoney(d.loot)}, less what you had spent on a cabin and a winter's food.</p>
+          <p>The sentence was carried out at dawn, on the gallows in the Ministry courtyard. The money went back to ${c}, where it paid for a new mayor.</p>`,
+        rows: [['Taken from the treasury', fmtMoney(d.loot)], ['People left behind', d.pop]],
+      },
+    }[kind];
+    const sentence = () => {
+      $('#modal').classList.add('show');
+      const found = endingsFound().length, total = Object.keys(ENDINGS).filter(k => !ENDINGS[k].secret || endingsFound().includes(k)).length;
+      this.card(`<div class="kicker">${iconImg('skull', 'ico big')} Secret ending</div><h2>${ENDINGS[kind].title}</h2>
+        ${end.text}
+        <p>On a desk upstairs, a new name is being typed onto a fresh letter of appointment. The Ministry hopes this one stays.</p>
+        <div class="tally">${end.rows.map(([k, v]) => `<div class="row"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
+        <p class="muted small">Endings found: <b>${found} of ${total}</b></p>
+        <button class="btn primary" id="again">Start over</button>`, 'election darkcard');
+      $('#again').onclick = () => { this.modalOpen = false; this.showIntro(); };
+    };
+    $('#ok').onclick = () => { $('#modal').classList.remove('show'); Cutscene.play(sentence, kind === 'embezzled' ? ['cabin', 'gallows'] : ['gallows']); };
+  },
   confirmAbandon() {
     if (!playing || G.gameOver) return;
     this.enqueue(() => {
-      const n = S.pop, c = esc(G.cityName);
+      const n = S.pop, c = esc(G.cityName), cash = Math.round(G.money);
+      const loot = n > 0 && cash > 0; // a town with people in it, and money in the safe
       this.card(`<div class="kicker">${iconImg('warn', 'ico big')} Resignation</div><h2>Abandon ${c}?</h2>
         <p>${n ? `<b>${n} people</b> live in ${c}. If you leave, nobody is coming to replace you. The town hall locks its doors, the budget stops, and they are on their own.` : `${c} is barely more than a station and a road. If you leave, it will not be here for long.`}</p>
+        ${loot ? `<p>The treasury holds <b>${fmtMoney(cash)}</b>. Nobody would notice until morning.</p>` : ''}
         <p>This cannot be undone. ${c} will be lost, and the Ministry will remember.</p>
-        <div class="btnrow"><button class="btn primary" id="stay">Stay in ${c}</button><button class="btn danger" id="leave">Abandon ${c}</button></div>`, 'election');
+        <div class="btnrow"><button class="btn primary" id="stay">Stay in ${c}</button><button class="btn danger" id="leave">Abandon ${c}</button>${loot ? `<button class="btn loot" id="loot">Take the ${fmtMoney(cash)} and run</button>` : ''}</div>`, 'election');
       $('#stay').onclick = () => this.close();
-      $('#leave').onclick = () => { this.queue = []; abandonTown(); };
+      $('#leave').onclick = () => { this.queue = []; abandonTown(false); };
+      const lb = $('#loot'); if (lb) lb.onclick = () => { this.queue = []; abandonTown(true); };
     });
   },
+  // the Ministry of Settlement's own seal: a sun rising over the railway, pressed in red wax
+  seal() { return `<svg class="seal" viewBox="0 0 120 140" role="img" aria-label="Seal of the Ministry of Settlement, Frontier Republic"> <defs><radialGradient id="sealWax" gradientUnits="userSpaceOnUse" cx="46" cy="40" r="66"><stop offset="0" stop-color="#cf4a3a"/><stop offset=".55" stop-color="#a4302a"/><stop offset="1" stop-color="#6f1c17"/></radialGradient> <filter id="sealEmb" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx=".7" dy=".9" stdDeviation="0" flood-color="#4f100c" flood-opacity=".9"/></filter> <path id="sealTop" d="M31,56 A29,29 0 0 1 89,56"/><path id="sealBot" d="M24.5,56 A35.5,35.5 0 0 0 95.5,56"/><clipPath id="sealIn"><circle cx="60" cy="56" r="23"/></clipPath></defs> <g class="tails"><path d="M54,70 L36,134 L44,127 L49,137 L64,74Z" fill="#2c5a45"/><path d="M66,70 L84,134 L76,127 L71,137 L56,74Z" fill="#244b3a"/><path d="M57,72 L43,128" stroke="#e3a83a" stroke-width="1.6"/><path d="M63,72 L77,128" stroke="#e3a83a" stroke-width="1.6"/></g> <g fill="url(#sealWax)"><circle cx="60" cy="56" r="47"/><circle cx="102.3" cy="71.4" r="6"/><circle cx="75.9" cy="99.7" r="5"/><circle cx="41.2" cy="96.3" r="6.5"/><circle cx="16.3" cy="71.9" r="4.5"/><circle cx="19.2" cy="37.0" r="6"/><circle cx="44.3" cy="12.8" r="5"/><circle cx="82.2" cy="17.5" r="6.5"/><circle cx="103.7" cy="40.1" r="4.5"/></g> <circle cx="60" cy="56" r="39.5" fill="#9a2b24" stroke="#6a1914" stroke-width="1.5"/> <circle cx="60" cy="56" r="39.5" fill="none" stroke="#d9705f" stroke-width=".8" stroke-dasharray="62 186" stroke-dashoffset="-150" opacity=".8"/> <g filter="url(#sealEmb)" fill="#e48a78" stroke="#e48a78"> <circle cx="60" cy="56" r="37" fill="none" stroke-width="1"/><circle cx="60" cy="56" r="27.5" fill="none" stroke-width=".8"/> <g stroke="none" font-family="Pixelify Sans, Trebuchet MS, sans-serif" font-weight="700" font-size="6.2" letter-spacing=".4"> <text><textPath href="#sealTop" startOffset="50%" text-anchor="middle">MINISTRY OF SETTLEMENT</textPath></text> <text><textPath href="#sealBot" startOffset="50%" text-anchor="middle">FRONTIER REPUBLIC</textPath></text></g> <path d="M28,56 l2.2,-2.2 l2.2,2.2 l-2.2,2.2Z M87.6,56 l2.2,-2.2 l2.2,2.2 l-2.2,2.2Z" stroke="none"/> <g stroke="none"><circle cx="85.00" cy="56.00" r="0.9"/><circle cx="84.45" cy="61.20" r="0.9"/><circle cx="82.84" cy="66.17" r="0.9"/><circle cx="80.23" cy="70.69" r="0.9"/><circle cx="76.73" cy="74.58" r="0.9"/><circle cx="72.50" cy="77.65" r="0.9"/><circle cx="67.73" cy="79.78" r="0.9"/><circle cx="62.61" cy="80.86" r="0.9"/><circle cx="57.39" cy="80.86" r="0.9"/><circle cx="52.27" cy="79.78" r="0.9"/><circle cx="47.50" cy="77.65" r="0.9"/><circle cx="43.27" cy="74.58" r="0.9"/><circle cx="39.77" cy="70.69" r="0.9"/><circle cx="37.16" cy="66.17" r="0.9"/><circle cx="35.55" cy="61.20" r="0.9"/><circle cx="35.00" cy="56.00" r="0.9"/><circle cx="35.55" cy="50.80" r="0.9"/><circle cx="37.16" cy="45.83" r="0.9"/><circle cx="39.77" cy="41.31" r="0.9"/><circle cx="43.27" cy="37.42" r="0.9"/><circle cx="47.50" cy="34.35" r="0.9"/><circle cx="52.27" cy="32.22" r="0.9"/><circle cx="57.39" cy="31.14" r="0.9"/><circle cx="62.61" cy="31.14" r="0.9"/><circle cx="67.73" cy="32.22" r="0.9"/><circle cx="72.50" cy="34.35" r="0.9"/><circle cx="76.73" cy="37.42" r="0.9"/><circle cx="80.23" cy="41.31" r="0.9"/><circle cx="82.84" cy="45.83" r="0.9"/><circle cx="84.45" cy="50.80" r="0.9"/></g> <g clip-path="url(#sealIn)"> <path d="M51,60 A9,9 0 0 1 69,60Z" stroke="none"/> <g stroke-width="1.4" stroke-linecap="round"><line x1="70.63" y1="57.15" x2="74.97" y2="55.99"/><line x1="68.78" y1="53.38" x2="72.38" y2="50.67"/><line x1="65.67" y1="50.57" x2="67.98" y2="46.71"/><line x1="61.72" y1="49.14" x2="62.42" y2="44.69"/><line x1="57.53" y1="49.28" x2="56.51" y2="44.90"/><line x1="53.69" y1="50.99" x2="51.11" y2="47.30"/><line x1="50.77" y1="54.01" x2="47.00" y2="51.56"/><line x1="49.20" y1="57.90" x2="44.78" y2="57.04"/></g> <line x1="36" y1="60.5" x2="84" y2="60.5" stroke-width="1.2"/> <g stroke-width="1.3" fill="none"><path d="M58.6,61 L49,82"/><path d="M61.4,61 L71,82"/></g> <g stroke-width="1"><line x1="57.6" y1="64" x2="62.4" y2="64"/><line x1="56.4" y1="67.5" x2="63.6" y2="67.5"/><line x1="54.8" y1="71.6" x2="65.2" y2="71.6"/><line x1="52.8" y1="76.4" x2="67.2" y2="76.4"/></g> <g stroke="none"><path d="M45,47 L40.5,56 L42.6,56 L39.4,60.5 L50.6,60.5 L47.4,56 L49.5,56Z"/><path d="M75,47 L70.5,56 L72.6,56 L69.4,60.5 L80.6,60.5 L77.4,56 L79.5,56Z"/></g> </g></g></svg>`; },
   showIntro() {
     this.queue = [];
     this.modalOpen = true; $('#modal').classList.add('show');
@@ -848,10 +917,12 @@ const UI = {
     const body = left
       ? `<h2>${abandonedTowns().length > 1 ? 'Yet another appointment' : 'A second appointment'}</h2>
       <p>Word of <b>${esc(left.name)}</b> reached the capital. After you left, ${abandonFate(left)}.</p>
-      <p>The Ministry has agreed, without enthusiasm, to give you another stretch of empty land. Every two years, its people vote. Try not to walk away from this one.</p>`
+      <p>The Ministry has agreed, without enthusiasm, to give you another stretch of empty land. Every two years, its people vote. Try not to walk away from this one.</p>
+      ${desertions() >= DESERT_OUT - 1 ? `<p class="margin-note">Written in the margin in red ink: <i>${desertions()} towns, ${abandonedTowns().filter(t => t.pop > 0 && !t.took).slice(-desertions()).reduce((s, t) => s + t.pop, 0)} people left without a mayor. The Minister says the next town you desert will be your last.</i></p>` : ''}
+      ${strikes() >= STRIKES_OUT - 1 ? `<p class="margin-note">Written in the margin in red ink: <i>${strikes()} towns and not one settler. The Minister has asked for your file. Do not waste the Republic's time again.</i></p>` : ''}`
       : `<h2>Mayor, the new land is yours</h2>
       <p>The <b>States of the Frontier Republic</b> appoint you first mayor of the empty land beyond the western sea. Build a city people want to live in. Every two years, they vote.</p>`;
-    this.card(`<div class="kicker">${iconImg('coin', 'ico big')} Ministry of Settlement · Letter of appointment</div>
+    this.card(`${this.seal()}<div class="kicker">${iconImg('coin', 'ico big')} Ministry of Settlement · Letter of appointment</div>
       ${body}
       <label class="namein"><span>Name your city</span><input id="cityIn" maxlength="22" value="${pick(names.length ? names : ['New Harrow'])}"></label>
       <div class="btnrow"><button class="btn primary" id="start">Accept the appointment</button>${hasSave() ? '<button class="btn" id="cont">Continue saved city</button>' : ''}</div>
@@ -875,6 +946,7 @@ const UI = {
         <li><b>Nightlife</b> unlocks as the city grows. Saloons and clubs must stay away from schools, and too many feed organised crime.</li>
         <li><b>Darker roads</b> exist. Hard-line choices build Authority, and the Republic watches. The Record tab shows where you stand.</li></ul>
         <p class="small"><b>Keys:</b> WASD or arrows pan · scroll or +/− zoom · Space pause · 1/2/3 speed · R road · B bulldoze · Q/E turn a building · Esc cancel</p>
+        <p class="small"><b>New game:</b> "New game…" at the foot of the side panel. You will be asked first, and the town you leave is abandoned for good.</p>
         <p class="small"><b>Facing:</b> new buildings turn their front door to the road beside them. Press Q or E while placing (or use the Faces button) to choose a side yourself, or select a finished building and press Turn.</p>
         <div class="btnrow"><button class="btn primary" id="ok">Back to the city</button><button class="btn" id="replay">Replay tutorial</button></div>`, '');
       $('#ok').onclick = () => this.close();
@@ -888,13 +960,32 @@ const UI = {
     const t = this.buildType;
     const at = face => { const dm = faceDims(t, face); return { x: this.hover.x - Math.floor((dm.w - 1) / 2), y: this.hover.y - Math.floor((dm.h - 1) / 2), w: dm.w, h: dm.h, face }; };
     if (!ROTATES.has(t)) return at(0);
-    if (this.rot != null) return at(this.rot);
+    if (this.rot != null) {
+      // turned by hand: if the chosen side misses the road by a tile, slide that way so the door meets it
+      const r = at(this.rot), f = this.rot;
+      if (!world.sideRoad(r.x, r.y, r.w, r.h, f, false)) {
+        const s = { x: r.x + [0, 1, 0, -1][f], y: r.y + [1, 0, -1, 0][f], w: r.w, h: r.h, face: f };
+        if (world.sideRoad(s.x, s.y, s.w, s.h, f, false) && world.footprintOK(t, s.x, s.y, f).ok) return Object.assign(s, { snapped: true });
+      }
+      return r;
+    }
     // auto: the side with the most road along its front, linked roads first; ties go south, east, west, north.
     // Long buildings change shape when they turn, so a road on one side can also graze a corner of another shape.
     for (const live of [true, false]) {
       let best = null, most = 0;
       for (const f of FACE_ORDER) { const r = at(f), n = world.sideRoad(r.x, r.y, r.w, r.h, f, live); if (n > most) { most = n; best = r; } }
       if (best) return Object.assign(best, { auto: true });
+    }
+    // Nothing touches a road here. Tall roofs hide the gap, so a building that looks as if it is on the road can be
+    // a tile short of it: slide one tile toward the nearest road and face it.
+    for (const live of [true, false]) {
+      let best = null, most = 0;
+      for (const f of FACE_ORDER) for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const r = at(f); r.x += dx; r.y += dy;
+        if (!world.footprintOK(t, r.x, r.y, f).ok) continue;
+        const n = world.sideRoad(r.x, r.y, r.w, r.h, f, live); if (n > most) { most = n; best = r; }
+      }
+      if (best) return Object.assign(best, { auto: true, snapped: true });
     }
     return Object.assign(at(0), { auto: true });
   },
