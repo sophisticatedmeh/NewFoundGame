@@ -198,6 +198,7 @@ function draw(dt, simRunning) {
   }
   for (const t of campSpots().tents) list.push({ y: t.y + 15, k: 7, t });
   for (const g of campSpots().graves) list.push({ y: g.y + 9, k: 8, g });
+  for (const l of lawSpots()) list.push({ y: l.y + (l.h || 8), k: 9, l });
   borderDrawables(list, camX, camY, vw, vh);
   list.sort((p, q) => p.y - q.y || p.k - q.k);
   for (const d of list) {
@@ -206,6 +207,7 @@ function draw(dt, simRunning) {
     else if (d.k === 3) drawTent(ctx, d.t);
     else if (d.k === 7) drawCampItem(ctx, d.t, simRunning);
     else if (d.k === 8) ctx.drawImage(SPRITES.grave[d.g.v], d.g.x, d.g.y);
+    else if (d.k === 9) drawLawItem(ctx, d.l, simRunning);
     else if (d.k === 4) ctx.drawImage(d.sd.spr[d.sd.f], d.sd.x - 7, d.sd.y - 17);
     else if (d.k === 5 || d.k === 6) drawBorderItem(ctx, d);
     else {
@@ -355,6 +357,57 @@ function drawCampItem(ctx, t, running) {
   const f = Math.floor(R.time * 8) % 3;
   ctx.fillStyle = '#f59e3a'; ctx.fillRect(t.x + 2, t.y + 5 + (f === 1 ? 1 : 0), 4, 3); ctx.fillStyle = '#ffe08a'; ctx.fillRect(t.x + 3, t.y + 6 + (f === 2 ? 1 : 0), 2, 2);
   if (running && Math.random() < 0.05) emit(t.x + 4, t.y + 4, 'chim');
+}
+// What the laws look like: a soup kitchen by the town hall, fences round the leased parks, a barrier at the station.
+const LAWV = { t: -9, key: '', items: [] };
+function lawSpots() {
+  if (!G.laws) return [];
+  const key = [hasLaw('common_table'), hasLaw('lease_commons'), hasLaw('common_ward'), G.buildings.length].join();
+  if (R.time - LAWV.t < 3 && LAWV.key === key) return LAWV.items;
+  LAWV.t = R.time; LAWV.key = key; const out = LAWV.items = [];
+  if (hasLaw('common_table')) {
+    // the nearest free pair of tiles to the town hall's front
+    let best = null, bd = 1e9;
+    for (let y = HALL.y - 3; y <= HALL.y + 7; y++) for (let x = HALL.x - 4; x <= HALL.x + 6; x++) {
+      if (!campFree(x, y) || !campFree(x + 1, y)) continue;
+      const d = Math.hypot(x - HALL.x - 1, (y - HALL.y - 3) * 1.3); if (d < bd) { bd = d; best = [x, y]; }
+    }
+    if (best) out.push({ kind: 'soup', x: best[0] * T, y: best[1] * T + 4, h: 10 });
+  }
+  if (hasLaw('lease_commons')) for (const b of G.buildings) if ((b.type === 'park' || b.type === 'plaza') && b.prog >= 1) out.push({ kind: 'fence', b, x: b.x * T, y: (b.y + b.h) * T - 3, h: 2 });
+  if (hasLaw('common_ward')) {
+    // across the first road tile out of the station
+    for (let x = STATION.x + STATION.w; x < STATION.x + STATION.w + 6; x++) if (world.road[world.i(x, ENTRY.y)]) { out.push({ kind: 'barrier', x: x * T, y: ENTRY.y * T, h: 15 }); break; }
+  }
+  return out;
+}
+function drawLawItem(ctx, l, running) {
+  if (l.kind === 'soup') {
+    const x = l.x, y = l.y;
+    // two trestle tables, a kettle on a little fire, and steam
+    ctx.fillStyle = '#6a4424'; ctx.fillRect(x + 1, y + 4, 12, 3); ctx.fillRect(x + 17, y + 4, 12, 3);
+    ctx.fillStyle = '#4a2e18'; ctx.fillRect(x + 2, y + 7, 1, 3); ctx.fillRect(x + 11, y + 7, 1, 3); ctx.fillRect(x + 18, y + 7, 1, 3); ctx.fillRect(x + 27, y + 7, 1, 3);
+    ctx.fillStyle = '#e9dcc0'; for (let i = 0; i < 4; i++) { ctx.fillRect(x + 2 + i * 3, y + 3, 2, 1); ctx.fillRect(x + 18 + i * 3, y + 3, 2, 1); }
+    ctx.fillStyle = '#2b2b30'; ctx.fillRect(x + 13, y - 1, 5, 5); ctx.fillStyle = '#44444c'; ctx.fillRect(x + 13, y - 1, 5, 1);
+    const f = Math.floor(R.time * 8) % 2; ctx.fillStyle = f ? '#f59e3a' : '#ffcf6a'; ctx.fillRect(x + 14, y + 4, 3, 2);
+    if (running && Math.random() < 0.06) emit(x + 15, y - 2, 'chim');
+  } else if (l.kind === 'fence') {
+    const b = l.b, x0 = b.x * T + 1, y0 = b.y * T + 1, w = b.w * T - 2, h = b.h * T - 2;
+    ctx.fillStyle = '#5a3b22';
+    ctx.fillRect(x0, y0, w, 1); ctx.fillRect(x0, y0 + h - 1, w, 1); ctx.fillRect(x0, y0, 1, h); ctx.fillRect(x0 + w - 1, y0, 1, h);
+    ctx.fillStyle = '#3a2614';
+    for (let i = 0; i <= w; i += 5) { ctx.fillRect(x0 + Math.min(i, w - 1), y0 - 1, 1, 3); ctx.fillRect(x0 + Math.min(i, w - 1), y0 + h - 2, 1, 3); }
+    for (let i = 0; i <= h; i += 5) { ctx.fillRect(x0 - 1, y0 + Math.min(i, h - 1), 3, 1); ctx.fillRect(x0 + w - 2, y0 + Math.min(i, h - 1), 3, 1); }
+    // the company's sign
+    const sx = x0 + 3, sy = y0 + h - 9; ctx.fillStyle = '#3a2614'; ctx.fillRect(sx + 4, sy + 5, 1, 4); ctx.fillStyle = '#d9c9a0'; ctx.fillRect(sx, sy, 10, 6); ctx.fillStyle = '#9a2a22'; ctx.fillRect(sx + 1, sy + 2, 8, 1); ctx.fillRect(sx + 1, sy + 4, 5, 1);
+  } else if (l.kind === 'barrier') {
+    // a striped boom across the road and a warden's sentry box beside it
+    const x = l.x, y = l.y - 2;
+    ctx.fillStyle = '#4a3020'; ctx.fillRect(x + 1, y - 9, 7, 9); ctx.fillStyle = '#6a4a30'; ctx.fillRect(x + 1, y - 10, 7, 2); ctx.fillStyle = '#f5d56a'; ctx.fillRect(x + 3, y - 7, 3, 2);
+    ctx.fillStyle = '#2a1c12'; ctx.fillRect(x + 10, y - 2, 3, 4);
+    for (let i = 0; i < 16; i++) { ctx.fillStyle = Math.floor(i / 3) % 2 ? '#f2efe6' : '#c0392b'; ctx.fillRect(x + 11, y + i, 2, 1); }
+    ctx.fillStyle = '#2a1c12'; ctx.fillRect(x + 10, y + 16, 4, 1);
+  }
 }
 // Republic soldiers standing guard by the camp, turning now and then.
 function siegeGuards() {

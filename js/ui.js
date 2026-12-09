@@ -307,6 +307,7 @@ const UI = {
     $('#bldChip').classList.toggle('full', busy >= nB && queued > 0);
     const bp = $('#bProg'); if (bp && this.selected) bp.textContent = this.buildState(this.selected);
     const tt = document.querySelector('#tabs [data-t="requests"]'); if (tt) tt.classList.toggle('dot', (this.boardNew || 0) > 0 && this.tab !== 'requests');
+    const tl = document.querySelector('#tabs [data-t="laws"]'); if (tl) tl.classList.toggle('dot', !!this.lawDot && this.tab !== 'laws');
     $('#money').textContent = fmtMoney(G.money);
     $('#money').classList.toggle('neg', G.money < 0);
     const net = $('#net'); net.textContent = fmtSigned(s.net, true) + '/mo'; net.className = s.net >= 0 ? 'good' : 'bad';
@@ -362,6 +363,7 @@ const UI = {
     p.innerHTML = this['panel_' + this.tab]();
     if (this.tab === 'budget') this.bindBudget();
     if (this.tab === 'city') this.drawCharts();
+    if (this.tab === 'laws') { G.lawSeen = openLaws().length; this.lawDot = false; p.querySelectorAll('[data-law]').forEach(el => el.onclick = () => this.openLaw(el.dataset.law)); }
     if (this.tab === 'record') { this.bindDark(); const ab = $('#abandon'); if (ab) ab.onclick = () => this.confirmAbandon(); }
     this.bindFolk(p);
     p.querySelectorAll('[data-goto]').forEach(el => el.onclick = () => { const b = BMAP.get(+el.dataset.goto); if (b) { centerOn(b.x + b.w / 2, b.y + b.h / 2); this.select(b); } });
@@ -535,6 +537,49 @@ const UI = {
       x.strokeStyle = col; x.lineWidth = 2; x.beginPath(); vals.forEach((v, i) => i ? x.lineTo(px(i), py(v)) : x.moveTo(px(i), py(v))); x.stroke();
     };
     spark('chPop', 'pop', '#3f7fd1'); spark('chAp', 'ap', '#2e8b57', G.need); spark('chMoney', 'money', '#b8860b', 0);
+  },
+  panel_laws() {
+    const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+    const pop = S.pop || 0, wait = nowM() < G.lawAt;
+    const status = pop < LAW_OPEN_POP ? `The council first sits when ${esc(G.cityName)} has ${LAW_OPEN_POP} citizens.`
+      : wait ? `The council sits again in <b>${fmtDur((G.lawAt - nowM()) * SEC_PER_MONTH)}</b>.` : '<b>The council is in session.</b> You may sign one law.';
+    const book = id => {
+      const B = LAW_BOOKS[id], closed = bookClosed(id);
+      const rows = LAWS.filter(l => l.book === id).map(l => {
+        const st = lawState(l);
+        const right = st.s === 'signed' ? '<span class="stamp">Signed</span>' : st.s === 'torn' ? '<span class="stamp torn">Torn up</span>'
+          : st.s === 'open' ? `<button class="btn" data-law="${l.id}">Read</button>` : st.s === 'wait' ? `<button class="btn ghost" data-law="${l.id}">Read</button>` : '';
+        const sub = st.s === 'torn' ? 'Torn up. Its effects are gone, but people remember it.' : st.s === 'signed' ? esc(l.seen) : st.s === 'open' || st.s === 'wait' ? esc(l.fixes) : esc(st.why);
+        return `<li class="law ${st.s}${l.breaking ? ' breaking' : ''}"><span class="tier">${ROMAN[l.tier]}</span><div><b>${esc(l.title)}</b><small>${sub}</small></div>${right}</li>`;
+      }).join('');
+      return `<section class="card lawbook ${closed ? 'closed' : ''}"><h3>${iconImg(B.icon)} ${esc(B.name)}</h3><p class="muted small motto">${esc(B.motto)}${closed ? ' · <b>closed</b>' : ''}</p><ol class="laws">${rows}</ol></section>`;
+    };
+    return `<section class="card"><h3>The town charter</h3><p class="small">${status}</p>
+      <p class="muted small">Each law fixes a real problem and asks more of the people who live here. Laws cannot be unsigned, and signing the third law of one book closes the other for good.</p></section>
+      ${book('industry')}${book('commons')}`;
+  },
+  openLaw(id) {
+    const l = lawById(id); if (!l) return;
+    this.enqueue(() => {
+      const B = LAW_BOOKS[l.book], st = lawState(l), fx = lawFx(l);
+      sfx('note');
+      this.card(`<div class="kicker">${iconImg(B.icon, 'ico big')} ${esc(B.name)} · Law ${l.tier} of 5</div><h2>${esc(l.title)}</h2><p>${esc(l.text)}</p>
+        <div class="voices">${l.voices.map(v => `<blockquote>${voiceFace(v[0])}<div><span>${esc(v[0])}</span>${esc(v[1])}</div></blockquote>`).join('')}</div>
+        <div class="lawwhy"><p class="small"><b>Why sign it:</b> ${esc(l.fixes)}</p><p class="small"><b>What you will see:</b> ${esc(l.seen)}</p></div>
+        <div class="choice static">${this.optionHTML(fxTags(fx, l.breaking ? [['A breaking point', 'warn']] : null))}</div>
+        ${l.tier === LAW_LOCK_TIER && !bookClosed(l.book) ? `<p class="small bad">Signing this closes ${esc(LAW_BOOKS[l.book === 'industry' ? 'commons' : 'industry'].name)} for good.</p>` : ''}
+        <div class="btnrow">${st.s === 'open' ? '<button class="btn primary" id="sign">Sign the law</button>' : `<button class="btn primary" disabled>${esc(st.why || 'Not available')}</button>`}<button class="btn" id="later">Not now</button></div>`, 'decision' + (l.tier >= 4 ? ' darkcard' : ''));
+      $('#later').onclick = () => this.close();
+      const sg = $('#sign'); if (sg) sg.onclick = () => { if (l.breaking) this.breakingPoint(l); else { signLaw(l.id); this.close(); } };
+    });
+  },
+  // the last law of a book asks the question out loud before you sign it
+  breakingPoint(l) {
+    this.card(`<div class="kicker">${iconImg('warn', 'ico big')} A breaking point</div><h2>Is this the town you meant to build?</h2>
+      <p>${esc(l.breakText)}</p><p class="small muted">${esc(l.title)}: ${esc(l.text)}</p>
+      <div class="btnrow"><button class="btn primary" id="tear">Not this. Burn the draft.</button><button class="btn danger" id="sign">Sign it</button></div>`, 'decision darkcard breaking');
+    $('#sign').onclick = () => { signLaw(l.id); this.close(); };
+    $('#tear').onclick = () => { notify(`You burned the draft of "${l.title}". It can still be signed another day.`, 'info'); this.close(); };
   },
   panel_record() {
     const atk = predictedAttacks();
@@ -800,6 +845,7 @@ const UI = {
         <li><b>Roads first.</b> Every building must touch a road that links back to the railway station.</li>
         <li><b>Homes</b> fill up when citizens like you. They need <b>water</b>, <b>power</b>, <b>jobs</b>, <b>shops</b> and <b>food</b>.</li>
         <li><b>Services</b> (clinic, school, police, fire, parks) cover homes within their reach. Use the map-view button to see coverage.</li>
+        <li><b>Laws.</b> Once the town has 40 citizens the council sits, and you can sign one law every 15 minutes from the Laws tab. Each book of laws gets harsher as you go, and signing the third law of one book closes the other.</li>
         <li><b>Bad neighbours.</b> Nobody wants to live next to a sewage works, a coal plant or a factory wall, and the sick need quiet. You can build them side by side, but approval drops at once and keeps falling. An orange outline warns you while placing.</li>
         <li><b>Approval</b> drifts toward a target. The Approval tab shows every factor.</li>
         <li><b>Budget</b>: higher taxes fill the treasury but cost favour. Funding changes how well services work.</li>

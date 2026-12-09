@@ -190,6 +190,8 @@ function routine(b, e) {
   if (d.cap) return b.res > 0 ? Math.max(lightOn(e, 5 + r1 * 1.6, 9.8 + r2 * 4.6), r3 < 0.45 ? lightOn(e, 16.6 + r1, 18.6) : 0) : 0;
   if (b.type === 'chapel') return lightOn(e, 5.2, 17.8 + r1 * 0.5);
   if (d.service === 'health' || d.service === 'safety' || d.service === 'fire' || b.type === 'townhall') return lightOn(e, 5.4 + r1 * 0.5, 18.4);
+  // under the twelve-hour day the workshops keep their lamps lit into the evening
+  if (d.goods && typeof hasLaw === 'function' && hasLaw('long_day')) return lightOn(e, 5.4 + r1 * 0.8, 12.4 + r2); // past midnight
   if (d.shop || d.office || d.jobs) return lightOn(e, 5.4 + r1 * 0.8, 8.8 + r2 * 2.4);
   return 0;
 }
@@ -217,6 +219,7 @@ function collectLights(h, x0, x1, y0, y1) {
   borderLights(add, e);
   for (const w of G.works) if (w.shift === 'night' && w.x >= x0 && w.x <= x1 && w.y >= y0 && w.y <= y1) add(w.x * T + 8, w.y * T + 8, 22, 0.9, 'work', 0.3, lightOn(e, 6, 18));
   for (const t of campSpots().tents) if (t.fire) add(t.x + 4, t.y + 7, 30, 0.95, 'fire', 0.45, 0.85 + 0.15 * Math.sin(R.time * 7));
+  for (const l of lawSpots()) if (l.kind === 'soup') add(l.x + 15, l.y + 3, 34, 0.9, 'warm', 0.35, lightOn(e, 5.6, 9.5));
   return L;
 }
 // Colour of the light through the day: cool dawn, clear noon, golden afternoon, red dusk.

@@ -65,7 +65,7 @@ const BUILD_SEC = {
   boarding: 180, rowhouse: 300, manor: 720, bakery: 180, blacksmith: 240, sawmill: 420, brewery: 540, post: 300,
   bank: 720, library: 300, courthouse: 900, plaza: 240, inn: 360, theatre: 720, museum: 900,
 };
-const buildSec = type => BUILD_SEC[type] || 120;
+const buildSec = type => (BUILD_SEC[type] || 120) * (typeof hasLaw === 'function' && G && hasLaw('town_service') ? 0.8 : 1); // town service: neighbours lend a hand
 const ROAD_SEC = 30, BRIDGE_SEC = 90;
 const CATS = [
   { id: 'roads', name: 'Roads', icon: 'road' },
@@ -513,3 +513,191 @@ const ATTACKS = {
   noMinWage: { line: 'abolished the minimum wage', v: 4 },
   prisonLabour: { line: 'runs chain gangs', v: 3 },
 };
+
+// ---------- The town charter ----------
+// Laws the mayor writes, not ones that come to the desk. Two books, five laws each. Every law fixes a real
+// problem, which is why it is tempting, and each asks a little more of the townsfolk than the last.
+// Sign the third law of one book and the other closes. The fifth law of each book is a breaking point.
+const LAW_GAP = 0.25;         // months between signings: 15 minutes at 1x
+const LAW_OPEN_POP = 40;      // the council first sits at Hamlet size
+const LAW_LOCK_TIER = 3;      // signing this tier of one book closes the other book from this tier up
+const LAW_BOOKS = {
+  industry: { name: 'The Book of Industry', motto: 'Prosperity at any cost', icon: 'job' },
+  commons: { name: 'The Book of the Commons', motto: 'The town looks after its own', icon: 'people' },
+};
+const LAWS = [
+  // ===== Industry =====
+  {
+    id: 'long_day', book: 'industry', tier: 1, pop: 40, flag: 'longDay',
+    title: 'The twelve-hour day',
+    text: 'Mills, forges and workshops may keep their crews at work twelve hours a day instead of ten.',
+    fixes: 'More goods to tax from the same workshops.',
+    seen: 'Workshop lamps burn late into the evening, and crews walk home in the dark.',
+    voices: [['Mill owner', 'Two more hours a day and we outproduce every town on the coast.'], ['Night-shift sawyer', 'Tired men lose fingers. Ask any of us.']],
+    fx: { mod: { label: 'Twelve-hour day', months: -1, indMult: 1.15, disease: 0.008, fac: { business: 6, workers: -6, families: -2 } } },
+    posts: { yes: 'Twelve hours at the saw today. I could not feel my arms on the walk home.', no: 'The order books are full at last. Good law.' },
+  },
+  {
+    id: 'scrip', book: 'industry', tier: 2, pop: 60, flag: 'scrip',
+    title: 'Company scrip',
+    text: 'Employers may pay up to half of every wage in scrip, good only at the company store.',
+    fixes: 'Money stays in town tills, and the shops pay more tax.',
+    seen: 'Workers queue at the company store with paper tokens instead of coins.',
+    voices: [['Store owner', 'Every dollar paid in scrip comes straight back through my door.'], ['Washerwoman', 'Their flour costs twice what it does in the next town. Where else can I spend paper?']],
+    fx: { mod: { label: 'Company scrip', months: -1, comMult: 1.15, wage: -14, fac: { business: 8, workers: -8, families: -4 } } },
+    posts: { yes: 'Paid in scrip again. The store raised the price of bread the same morning.', no: 'Tills are full. The scrip law was the best thing the mayor ever signed.' },
+  },
+  {
+    id: 'debt_work', book: 'industry', tier: 3, pop: 90, flag: 'debtWork',
+    title: 'Work off your debts',
+    text: 'Anyone who owes rent, fines or taxes is sent to work in the mills until the debt is paid.',
+    fixes: 'Fills the mills with hands and takes idle men off the street.',
+    seen: 'Debtors march to the mills at dawn under a foreman’s eye.',
+    voices: [['Chamber of Industry', 'Idle debtors are a cost. Debtors at a loom are an asset.'], ['Chapel deacon', 'We did not cross the sea to build a debtors’ prison.']],
+    fx: { integrity: -8, mod: { label: 'Debtors at the mills', months: -1, workforce: 0.06, crime: -0.015, fac: { business: 7, workers: -9, families: -6 } }, chain: { id: 'debtor_family', in: 3 } },
+    posts: { yes: 'They took my neighbour to the mill for six weeks of back rent. Six weeks.', no: 'Pay what you owe, like the rest of us. Fair is fair.' },
+  },
+  {
+    id: 'lease_commons', book: 'industry', tier: 4, pop: 130, flag: 'commonsLeased',
+    title: 'Lease the commons',
+    text: 'Parks and squares are leased to companies for yards and storage. Townsfolk may cross them by permission.',
+    fixes: 'A large lease payment now, and rent every month.',
+    seen: 'Fences and company signs go up around the parks and squares.',
+    voices: [['Timber merchant', 'Prime land in the middle of town, and you let it grow daisies.'], ['Schoolteacher', 'Where do the children play now? The mill yard?']],
+    fx: { money: 6000, mod: { label: 'Commons leased', months: -1, income: 600, fac: { greens: -14, families: -8, business: 6 } } },
+    posts: { yes: 'They fenced the park. A sign says PRIVATE YARD. My kids stood and stared at it.', no: 'Good use of land at last. A town has to earn its keep.' },
+  },
+  {
+    id: 'company_charter', book: 'industry', tier: 5, pop: 180, flag: 'companyCharter', breaking: true,
+    title: 'The Company Charter',
+    text: 'The mill owners take seats on the council and title to the workers’ cottages. The mayor’s office signs what the council sends.',
+    fixes: 'The richest town on the frontier, run like a business.',
+    seen: 'Company men walk the streets. Rents rise in every cottage the mills now own.',
+    voices: [['Chairman of the mill owners', 'You built a town. Let us turn it into a fortune.'], ['Union organiser', 'Sign that and we are not citizens any more. We are stock.']],
+    breakText: 'Every law before this one asked people to give a little more for the town. This one gives the town away. The cottages, the council, the vote that matters: all of it goes to the men who own the mills.',
+    fx: { integrity: -20, mod: { label: 'The Company Charter', months: -1, income: 1500, indMult: 1.2, wage: -18, fac: { business: 20, workers: -18, families: -10, greens: -6 } }, dark: { suspicion: 12 }, chain: { id: 'locked_doors', in: 3 } },
+    posts: { yes: 'Got a letter today. Our cottage belongs to the mill now. Rent doubles in spring.', no: 'Finally, a town run by people who know how to run things.' },
+  },
+  // ===== Commons =====
+  {
+    id: 'common_table', book: 'commons', tier: 1, pop: 40, flag: 'commonTable',
+    title: 'The common table',
+    text: 'The town hall serves a free hot meal every evening to anyone who comes, no questions asked.',
+    fixes: 'Hunger and the homeless camp hurt your approval half as much.',
+    seen: 'A soup kettle and long tables by the town hall, busy every evening.',
+    voices: [['Baker', 'Nobody in this town should go to bed hungry. Not while I have ovens.'], ['Shopkeeper', 'Free supper every night? Who pays for that? Me, in taxes.']],
+    fx: { integrity: 4, mod: { label: 'The common table', months: -1, upkeep: 90, fac: { families: 6, workers: 5, business: -4 } } },
+    posts: { yes: 'Had supper at the common table. Sat next to the banker’s cook. Good stew.', no: 'Free soup for anyone who wanders in. Watch the camp grow now.' },
+  },
+  {
+    id: 'town_service', book: 'commons', tier: 2, pop: 60, flag: 'townService',
+    title: 'Town service',
+    text: 'Every household gives two days a month to town work: digging, hauling and raising buildings.',
+    fixes: 'Everything you build goes up a quarter faster.',
+    seen: 'Neighbours in work gangs on the building sites, with the town hall’s armbands.',
+    voices: [['Carpenter', 'Many hands. We raised a barn in a day back home this way.'], ['Shop clerk', 'Two days a month unpaid. I have a family to feed.']],
+    fx: { mod: { label: 'Town service', months: -1, fac: { families: 3, workers: -5, business: -3 } } },
+    posts: { yes: 'Did my two days on the new school. Blisters, but I will walk my kids past it with pride.', no: 'Two days a month hauling stone for free. They call it service.' },
+  },
+  {
+    id: 'ration_book', book: 'commons', tier: 3, pop: 90, flag: 'rationBook',
+    title: 'The ration book',
+    text: 'Flour, meat and coal are shared out by the book, the same for every household, rich or poor.',
+    fixes: 'Food shortages stop hurting approval, but the shops take less.',
+    seen: 'Queues at the store with ration books in hand. Nobody starves, nobody feasts.',
+    voices: [['Mother of five', 'For the first time this winter, my children all get the same as the banker’s.'], ['Grocer', 'You are turning my shop into a government counter.']],
+    fx: { integrity: -4, mod: { label: 'Rationing', months: -1, comMult: 0.82, crime: 0.01, fac: { families: 6, workers: 6, business: -14, greens: 2 } } },
+    posts: { yes: 'Same ration as everyone. My boy asked why we cannot buy more if we have the money.', no: 'Fair shares. No one on our street went hungry this month.' },
+  },
+  {
+    id: 'wardens', book: 'commons', tier: 4, pop: 130, flag: 'wardens',
+    title: 'Street wardens',
+    text: 'Every street names a warden to report hoarding, idleness and disloyal talk to the town hall.',
+    fixes: 'Crime falls, and the rations stop leaking to the black market.',
+    seen: 'Wardens with armbands stand on the corners and write in little books.',
+    voices: [['Warden volunteer', 'If we all play fair, we all eat. Somebody has to keep the count.'], ['Retired printer', 'My father fled a country with men like that on every corner.']],
+    fx: { integrity: -8, mod: { label: 'Street wardens', months: -1, crime: -0.03, fac: { greens: -6, business: -5, families: 2 } }, dark: { authority: 10 }, chain: { id: 'warden_report', in: 3 } },
+    posts: { yes: 'The warden asked my wife why our lamp was on so late. Why does he care?', no: 'Since the wardens came, nobody has stolen a sack of flour on our street.' },
+  },
+  {
+    id: 'common_ward', book: 'commons', tier: 5, pop: 180, flag: 'commonWard', breaking: true,
+    title: 'The Common Ward',
+    text: 'No one leaves the town without the council’s leave. Private shops become branches of the common store.',
+    fixes: 'Nobody can walk out on the town, and the store’s takings go to the treasury.',
+    seen: 'A barrier and a warden at the station. Tickets out need a stamp from the town hall.',
+    voices: [['Chief warden', 'Everyone here has eaten at the common table. Nobody gets to take that and run.'], ['Widow at the station', 'My sister is dying in the capital. Do I need your stamp to see her?']],
+    breakText: 'The town promised to look after its own. Now it decides who its own are, and keeps them. The station gate locks tonight, and every shop in town belongs to the council by morning.',
+    fx: { integrity: -20, mod: { label: 'The Common Ward', months: -1, income: 1200, comMult: 0.8, fac: { business: -25, greens: -8, families: 2, workers: 4 } }, dark: { authority: 25 }, chain: { id: 'night_train', in: 3 } },
+    posts: { yes: 'Tried to buy a ticket to see my mother. The clerk asked for my leave paper.', no: 'Nobody runs off with what we built together. That is only fair.' },
+  },
+];
+const lawById = id => LAWS.find(l => l.id === id);
+
+// follow-ups for the laws: the people the law lands on
+DECISIONS.push(
+  {
+    id: 'debtor_family', chain: true, minTerm: 1, cond: () => !!G.flags.debtWork, icon: 'job',
+    cast: { debtor: { score: f => (f.faction === 'workers' ? 3 : 0) + (f.partner ? 2 : 0) + (f.old ? -4 : 0), job: 'labourer' }, wife: { min: 99, job: 'seamstress', fem: true } },
+    title: 'Three months behind',
+    text: '{debtor} is three months behind on rent after a winter of short work. Under your law the bailiff has signed {debtor.first} over to the sawmill until it is paid. {wife}, with a baby on her hip, is waiting outside your office.',
+    voices: [['{wife}, family of {debtor.first}', 'Six weeks at the mill and we lose the cottage anyway. Who feeds us while the mill keeps the wage?'], ['Bailiff', 'If the mayor pays for this one, every debtor in town will be at the door by Friday.']],
+    choices: [
+      { label: 'Pay the debt from the treasury', fx: { money: -1500, integrity: 3, mod: { label: 'Mayor pays debts', months: 8, decay: true, fac: { business: -5, workers: 4 } } },
+        folk: { debtor: { mem: 12, post: 'The mayor paid what I owed. I will not forget it. Neither will the bailiff, I expect.' } } },
+      { label: 'The law is the law', fx: { integrity: -6, fac: { workers: -5, business: 3 }, delay: [{ in: 3, title: 'Hurt at the sawmill', text: 'Weeks into a twelve-hour shift, {debtor} caught a hand in the saw. The debt still stands. {wife} has taken in washing to pay it.', fx: { integrity: -3, fac: { workers: -6, families: -4 } }, folk: { debtor: { mem: -10, job: 'Injured debtor', life: 'Hurt at the sawmill working off a debt' } } }] },
+        folk: { debtor: { mem: -20, job: 'Debtor at the mill', life: 'Sent to the sawmill for back rent', post: 'Day one at the mill for a debt I cannot pay on a wage I do not get.' } } },
+    ],
+  },
+  {
+    id: 'locked_doors', chain: true, minTerm: 1, cond: () => !!G.flags.companyCharter, icon: 'flame',
+    cast: { worker: { score: f => (f.faction === 'workers' ? 4 : 0) + (f.old ? -6 : 0), job: 'mill hand' }, chairman: { score: f => (f.faction === 'business' ? 4 : 0) + (f.traits.includes('ambitious') ? 2 : 0), job: 'mill chairman' } },
+    title: 'Behind locked doors',
+    text: 'Fire broke out on the top floor of the big mill during the night shift. Under the company’s new rules, the doors are locked during shifts so nobody slips out early. Six people did not get out. {worker} was one of them.',
+    voices: [['{chairman}, for the mill owners', 'A tragic accident. The rules exist because men were stealing time. Do not let one fire undo the charter.'], ['Union organiser', 'The rules were yours, mayor. The council was yours. So are the six.']],
+    choices: [
+      { label: 'Tear up the charter', tags: [['The town is yours again', 'pos'], ['The mill owners turn on you', 'neg']], fx: { integrity: 10, graves: 6, unflag: 'companyCharter', removeMod: 'The Company Charter', mod: { label: 'Charter torn up', months: 12, decay: true, fac: { business: -16, workers: 10, families: 6 } }, repeal: 'company_charter' },
+        folk: { chairman: { mem: -20, post: 'Ten years of investment, torn up over one fire. This town will regret it.' } } },
+      { label: 'Blame the fire, not the charter', tags: [['The charter stands', 'pos']], fx: { integrity: -12, graves: 6, flag: 'lockedDoors', mod: { label: 'Six dead at the mill', months: 12, decay: true, fac: { workers: -14, families: -8 } } },
+        folk: { chairman: { mem: 10, post: 'Production resumes on Monday. We grieve, and we work.' } } },
+    ],
+  },
+  {
+    id: 'warden_report', chain: true, minTerm: 1, cond: () => !!G.flags.wardens, icon: 'shield',
+    cast: { warden: { score: f => (f.faction === 'families' ? 2 : 0) + (f.traits.includes('gossip') ? 4 : 0) + (f.traits.includes('worrier') ? 2 : 0), job: 'street warden' }, accused: { score: f => (f.traits.includes('penny') ? 3 : 0) + (f.faction === 'business' ? 2 : 0) } },
+    title: 'A sack of flour',
+    text: '{warden}, warden for the east streets, has reported {accused} for hoarding: two sacks of flour under the floorboards, beyond the ration. {accused.first} says it was for a sick neighbour. The warden says that is what they all say.',
+    voices: [['{warden}, street warden', 'If I let this go, every street will know the book means nothing.'], ['{accused}', 'Mrs Abell has not left her bed in a month. Ask her. Go on, ask her.']],
+    choices: [
+      { label: 'Seize the flour and fine them', fx: { integrity: -6, mod: { label: 'Hoarder made an example', months: 6, decay: true, crime: -0.01, fac: { families: 2, business: -4, greens: -3 } }, dark: { authority: 5 } },
+        folk: { warden: { mem: 10, post: 'The book is the book. One rule for all of us.' }, accused: { mem: -20, life: 'Fined for hoarding flour', post: 'Fined, and the flour taken. Mrs Abell went without. I hope the warden sleeps well.' } } },
+      { label: 'Throw the report out', fx: { integrity: 4, mod: { label: 'Wardens overruled', months: 6, decay: true, crime: 0.01, fac: { families: -2, greens: 3 } }, dark: { authority: -4 } },
+        folk: { warden: { mem: -12, post: 'Why report anyone if the mayor lets them off?' }, accused: { mem: 12 } } },
+    ],
+  },
+  {
+    id: 'night_train', chain: true, minTerm: 1, cond: () => !!G.flags.commonWard, icon: 'shield',
+    cast: { leaver: { score: f => (f.partner ? 3 : 0) + (f.mem < 0 ? 3 : 0) + (f.faction === 'business' ? 1 : 0) } },
+    title: 'The night train',
+    text: 'Wardens caught {leaver} at the station after midnight with two suitcases and no leave paper, trying to board the night train to the coast. {leaver.first} is in the town hall cellar. The whole street is watching what you do.',
+    voices: [['Chief warden', 'If one walks out, a hundred follow by spring. The Ward means nothing unless it holds.'], ['{leaver}', 'I am not a criminal. I just want to go home.']],
+    choices: [
+      { label: 'Let them go', tags: [['A little mercy', 'pos'], ['The Ward looks weak', 'neg']], fx: { integrity: 6, mod: { label: 'The Ward bends', months: 8, decay: true, fac: { greens: 4, business: 3, workers: -3 } }, dark: { authority: -10 } },
+        folk: { leaver: { leave: 'Left on the night train, with the mayor’s leave' } } },
+      { label: 'Bring them back', fx: { integrity: -12, flag: 'heldLeaver', mod: { label: 'Held at the station', months: 10, decay: true, fac: { greens: -8, families: -4, business: -4 } }, dark: { authority: 8 } },
+        folk: { leaver: { mem: -30, life: 'Caught at the station and held in the town hall cellar', post: 'Two nights in the cellar for buying a train ticket. This is the town we built.' } } },
+    ],
+  },
+);
+
+Object.assign(ATTACKS, {
+  longDay: { line: 'works our men twelve hours a day', v: 3 },
+  scrip: { line: 'lets the mills pay us in paper', v: 3 },
+  debtWork: { line: 'sends debtors to the mills', v: 5 },
+  commonsLeased: { line: 'sold our parks to the mill owners', v: 4 },
+  companyCharter: { line: 'handed our town to the mill owners', v: 8 },
+  lockedDoors: { line: 'let six workers burn behind locked doors', v: 8 },
+  rationBook: { line: 'put every family on rations', v: 3 },
+  wardens: { line: 'set neighbour to spy on neighbour', v: 5 },
+  commonWard: { line: 'locked us inside our own town', v: 8 },
+  heldLeaver: { line: 'jails people for buying a train ticket', v: 6 },
+});

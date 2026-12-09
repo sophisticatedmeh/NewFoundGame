@@ -15,7 +15,7 @@ function newGame(cityName) {
     approval: 58, fap: { workers: 58, families: 58, business: 58, greens: 58 }, integrity: 60, modifiers: [], flags: {}, petitions: [], petCool: {}, decided: {}, nextDecision: FIRST_DECISION,
     pending: [], scandals: [], loans: [], buildings: [], nextId: 1, history: [], log: [], negMonths: 0,
     campaign: null, opponent: null, peakPop: 0, mile: 0, camp: 0, ledger: { income: [], expense: [], net: 0 }, gameOver: null, upgradedOnce: false, elections: [],
-    dark: newDark(), works: [], cw: { traffic: 0, noise: 0 }, clashSeen: {},
+    dark: newDark(), works: [], cw: { traffic: 0, noise: 0 }, clashSeen: {}, laws: {}, lawAt: 0, lawSeen: 0,
   };
   addMod({ label: 'Honeymoon period', approval: 8, months: 8, decay: true });
   placeBuilding('townhall', HALL.x, HALL.y, true);
@@ -217,6 +217,7 @@ function recompute() {
     s.eff[sv] = covPop[sv] > 0 ? Math.min(1, capSum[sv] * f / covPop[sv]) : 1;
     let sc = s.cov[sv] * s.eff[sv] * ff;
     if (sv === 'education') sc *= modMul('eduMult');
+    if (sv === 'leisure' && hasLaw('lease_commons')) sc *= 0.5; // the parks are company yards now
     s.score[sv] = clamp(sc, 0, 1);
   }
   s.pollution = Math.max(0, (housed > 0 ? polSum / housed : 0) + modSum('pollution'));
@@ -309,13 +310,13 @@ function recompute() {
   if (pop >= 40) f('leisure', 'Leisure', (s.score.leisure - 0.5) * 10, `${Math.round(s.score.leisure * 100)}% near a park`);
   if (pop >= 80) f('crime', 'Crime', 4 - s.crime * 50, `crime index ${Math.round(s.crime * 100)}`);
   if (pop >= 25) f('shopping', 'Shopping', clamp((s.shopServe - 0.75) * 16, -8, 4), `${Math.round(s.shopServe * 100)}% of demand served`);
-  if (pop >= 10) f('food', 'Food prices', -s.foodDeficit * 10, s.foodDeficit > 0 ? `${Math.round(s.foodDeficit * 100)}% imported` : 'local food');
+  if (pop >= 10) f('food', 'Food prices', -s.foodDeficit * 10 * (hasLaw('ration_book') ? 0.1 : hasLaw('common_table') ? 0.5 : 1), s.foodDeficit > 0 ? `${Math.round(s.foodDeficit * 100)}% imported${hasLaw('ration_book') ? ', shared by the ration book' : ''}` : 'local food');
   f('homeTax', 'Home tax', -(G.taxes.res - 8) * 1.6, `${G.taxes.res}%`);
   f('bizTax', 'Business tax', -((G.taxes.com + G.taxes.ind) / 2 - 9) * 0.5, `shops ${G.taxes.com}% · industry ${G.taxes.ind}%`);
   if (pop >= 10) f('pollution', 'Pollution at home', -s.pollution * 5, s.pollution < 0.2 ? 'clean air' : 'smoky air');
   if (pop >= 10) f('disease', 'Disease', -s.illness * 70, `${(s.illness * 100).toFixed(1)}% ill`);
   if (nowM() >= 0.5) f('growth', 'Growth vs expectations', clamp((pop / s.expected - 1) * 12, -10, 4), `${pop} of ${Math.round(s.expected)} expected`);
-  if (G.camp > 0) f('camp', 'Homeless camp', -Math.min(8, G.camp / Math.max(1, pop) * 30), `${G.camp} without homes`);
+  if (G.camp > 0) f('camp', 'Homeless camp', -Math.min(8, G.camp / Math.max(1, pop) * 30) * (hasLaw('common_table') ? 0.5 : 1), `${G.camp} without homes${hasLaw('common_table') ? ', fed at the common table' : ''}`);
   if (G.money < 0) f('debt', 'City in debt', -6, '');
   const cw = G.cw || { traffic: 0, noise: 0 };
   if (cw.traffic > 0.05) f('traffic', 'Roadworks traffic', -Math.min(10, 0.3 + cw.traffic * 1.2), 'daytime lane closures and detours');
@@ -452,6 +453,7 @@ function dailyTick() {
   folkDaily();
   checkPetitions(false);
   runPending();
+  lawsDaily();
   // a council decision every half hour or so, never on top of an election
   const electionNear = !ruledByForce() && (G.monthsLeft <= 3 || G.campaign);
   if (!G.gameOver && !UI.modalOpen && nowM() >= G.nextDecision && !electionNear && !isNightHour(hourNow())) {
@@ -490,7 +492,7 @@ function migrate() {
     let n = Math.min(free, Math.ceil(free * SETTLE_RATE * Math.min(1.5, attract) * util) + 1);
     while (n > 0) { const sp = space(); if (!sp.length) break; const h = pick(sp); const k = Math.min(n, h.cap - h.res, rndi(1, 4)); h.res += k; n -= k; }
   }
-  if (G.approval < 30 || S.unemp > 0.22) {
+  if ((G.approval < 30 || S.unemp > 0.22) && !hasLaw('common_ward')) { // under the Ward, nobody may leave
     const occ = houses.filter(h => h.res > 0);
     let n = Math.ceil(occ.reduce((a, h) => a + h.res, 0) * (G.approval < 20 ? 0.02 : 0.01));
     while (n > 0 && occ.length) { const h = pick(occ); if (h.res > 0) { h.res--; n--; } else occ.splice(occ.indexOf(h), 1); }
@@ -629,6 +631,7 @@ function applyEffects(fx) {
   if (fx.flag) G.flags[fx.flag] = true;
   for (const fl of fx.flags || []) G.flags[fl] = true;
   if (fx.unflag) delete G.flags[fx.unflag];
+  if (fx.repeal && G.laws && G.laws[fx.repeal]) G.laws[fx.repeal].torn = true;
   if (fx.removeMod) G.modifiers = G.modifiers.filter(m => m.label !== fx.removeMod);
   for (const m of [].concat(fx.mod || [])) addMod(m);
   if (fx.delay) for (const d of fx.delay) G.pending.push({ at: nowM() + d.in * FOLLOW_PACE, title: d.title, text: d.text, fx: d.fx, folk: d.folk, good: d.good, cast: fx.__cast });
@@ -753,7 +756,7 @@ function loadGame() {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY));
     G = data.G;
     if (!G.fap) G.fap = { workers: G.approval, families: G.approval, business: G.approval, greens: G.approval };
-    ensureDark(); ensureTime(); ensureFolk();
+    ensureDark(); ensureTime(); ensureFolk(); if (!G.laws) { G.laws = {}; G.lawAt = 0; G.lawSeen = 0; }
     world = new World(data.world.seed);
     world.ter.set(data.world.ter); world.obj.set(data.world.obj); world.road.set(data.world.road); world.pal.set(data.world.pal); world.depth.set(data.world.depth);
     world.forestCore = data.world.forestCore;
@@ -772,4 +775,55 @@ function loadGame() {
     if (turned) dirty = true;
     return true;
   } catch (e) { return false; }
+}
+
+// ---- the town charter ----
+const hasLaw = id => !!(G.laws && G.laws[id] && !G.laws[id].torn);
+function bookClosed(book) {
+  // the third law of one book closes the other from the third law up; a torn-up law still counts
+  return LAWS.some(l => l.book !== book && l.tier >= LAW_LOCK_TIER && G.laws[l.id]);
+}
+function lawState(l) {
+  const g = G.laws[l.id];
+  if (g) return { s: g.torn ? 'torn' : 'signed' };
+  if (l.tier >= LAW_LOCK_TIER && bookClosed(l.book)) return { s: 'closed', why: 'Closed: you chose the other book' };
+  const prev = LAWS.find(x => x.book === l.book && x.tier === l.tier - 1);
+  if (prev && !G.laws[prev.id]) return { s: 'locked', why: `Sign "${prev.title}" first` };
+  if ((S.pop || 0) < l.pop) return { s: 'locked', why: `The council needs ${l.pop} citizens to debate it` };
+  if (nowM() < G.lawAt) return { s: 'wait', why: `The council sits again in ${fmtDur((G.lawAt - nowM()) * SEC_PER_MONTH)}` };
+  return { s: 'open' };
+}
+const openLaws = () => LAWS.filter(l => lawState(l).s === 'open');
+function lawFx(l) { return scaleFx(evalFx(l.fx), moneyScale()); }
+function signLaw(id) {
+  const l = lawById(id); if (!l || lawState(l).s !== 'open') return false;
+  const fx = lawFx(l);
+  G.laws[id] = { m: G.month, at: nowM() };
+  G.lawAt = nowM() + LAW_GAP;
+  G.flags[l.flag] = true;
+  applyEffects(fx);
+  (G.choices = G.choices || []).push({ m: G.month, title: 'Law signed', label: l.title });
+  log(`Law signed: ${l.title}`, l.tier >= 4 ? 'bad' : 'info');
+  notify(`You signed "${l.title}". ${l.seen}`, l.tier >= 4 ? 'bad' : 'info');
+  // the people it lands on speak up, and so do the people it pleases
+  const fac = (fx.mod && !Array.isArray(fx.mod) && fx.mod.fac) || {};
+  const ranked = Object.keys(fac).sort((a, b) => fac[a] - fac[b]);
+  const speaker = fa => { const c = (G.folk || []).filter(f => f.here && f.faction === fa); return c.length ? pick(c) : null; };
+  const hurt = ranked.length && fac[ranked[0]] < 0 && speaker(ranked[0]), glad = ranked.length && fac[ranked[ranked.length - 1]] > 0 && speaker(ranked[ranked.length - 1]);
+  if (glad && l.posts) { boardPost(glad, l.posts.no, 1, 'law'); glad.mem = clamp(glad.mem + 4, -40, 40); }
+  if (hurt && l.posts && hurt !== glad) { boardPost(hurt, l.posts.yes, -1, 'law'); hurt.mem = clamp(hurt.mem - 6, -40, 40); folkLife(hurt, `Lived under "${l.title}"`); }
+  sfx(l.breaking ? 'alarm' : 'note');
+  recompute(); dirty = true;
+  return true;
+}
+// the council first sits, and a dot on the Laws tab when there is something new to sign
+function lawsDaily() {
+  if (!G.laws) return;
+  const n = openLaws().length;
+  if (!G.councilSat && (S.pop || 0) >= LAW_OPEN_POP) {
+    G.councilSat = true;
+    notify(`${G.cityName} is big enough for a town council. You can now write laws: open the Laws tab.`, 'good');
+  }
+  if (n === 0) G.lawSeen = 0;
+  UI.lawDot = n > (G.lawSeen || 0);
 }

@@ -397,6 +397,20 @@ function sayLine(a) {
   if (!kid && G.flags.manualSewer && Math.random() < 0.08) return pick(['My brother works the sewers. He coughs all night.', 'Sewer crew walked past. You can smell them a street away.']);
   if (!kid && (G.graves || 0) > 0 && Math.random() < 0.05) return pick(['Walked past the graves by the station today.', 'Somebody left flowers on the new graves.']);
   if (!kid && G.flags.turnedAway && Math.random() < 0.04) return 'Do you think about the ones we turned away?';
+  // the laws you signed, in their words
+  const LAW_SAY = [
+    ['long_day', 0.06, ['Twelve hours. My back is done.', 'Home after dark again.', 'Saw the sun once today. Through a window.']],
+    ['scrip', 0.05, ['Paid in paper again.', 'Scrip buys half what a dollar does.']],
+    ['debt_work', 0.05, ['Owe a dollar, lose a month.', 'They marched the Pikes off to the mill this morning.']],
+    ['lease_commons', 0.05, ['Used to picnic there. Now it is a lumber yard.', 'Private yard. Keep out. In our own park.']],
+    ['company_charter', 0.07, ['Rent is due to the mill now.', 'The company owns my house, my job and my mayor.']],
+    ['common_table', 0.05, ['Stew at the common table tonight.', 'Nobody on our street went to bed hungry.']],
+    ['town_service', 0.04, ['My two days on the new road. Done!', 'Service tomorrow. Bring gloves.']],
+    ['ration_book', 0.05, ['Same ration as the banker. Fair is fair.', 'Lost my ration book. Please let someone find it.']],
+    ['wardens', 0.06, ['Careful. The warden is listening.', 'Do not say that so loud.', 'Who reported the Abells?']],
+    ['common_ward', 0.07, ['I just want to see my sister.', 'They stamp your papers to buy a train ticket now.', 'Nobody leaves. Nobody.']],
+  ];
+  if (!kid) for (const [id, p, lines] of LAW_SAY) if (hasLaw(id) && Math.random() < p) return pick(lines);
   if (f && Math.random() < 0.3) { const t = f.traits.find(x => TRAIT_SAY[x]); if (t) return pick(TRAIT_SAY[t]); }
   const near = new Map();
   for (let y = a.ty - 3; y <= a.ty + 3; y++) for (let x = a.tx - 3; x <= a.tx + 3; x++) {
