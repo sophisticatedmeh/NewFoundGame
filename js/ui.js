@@ -305,7 +305,7 @@ const UI = {
     $('#money').classList.toggle('neg', G.money < 0);
     const net = $('#net'); net.textContent = fmtSigned(s.net, true) + '/mo'; net.className = s.net >= 0 ? 'good' : 'bad';
     $('#pop').textContent = s.pop.toLocaleString('en-US');
-    $('#popSub').textContent = `${s.housingCap} homes · ${Math.round(s.unemp * 100)}% jobless`;
+    $('#popSub').innerHTML = `<span class="nb">${s.housingCap} homes ·</span> <span class="nb">${Math.round(s.unemp * 100)}% jobless</span>`;
     const ap = Math.round(G.approval);
     $('#apv').textContent = ap + '%';
     $('#apFill').style.width = ap + '%';
@@ -327,7 +327,7 @@ const UI = {
     $('#apNeed').style.left = line + '%';
     if (D.seceded) $('#elect').innerHTML = `<b>${D.siege > 0 ? `Siege: ${D.siege} mo` : 'Free City'}</b> · revolt below <b>${line}%</b>`;
     else if (D.suspended) $('#elect').innerHTML = `<b>Elections suspended</b> · revolt below <b>${line}%</b>`;
-    else $('#elect').innerHTML = `<b>${G.monthsLeft} mo</b> to election · need <b>${G.need}%</b>`;
+    else $('#elect').innerHTML = `<span class="nb"><b>${G.monthsLeft} mo</b> to go ·</span> <span class="nb">need <b>${G.need}%</b></span>`;
     const dc = $('#darkChip'), C = D.cult;
     const showDark = D.suspicion >= 10 || D.authority >= 20 || forced || cultLive() || D.underworld >= 15;
     dc.hidden = !showDark;
