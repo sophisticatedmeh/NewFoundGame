@@ -586,7 +586,7 @@ const UI = {
     const mods = G.modifiers.filter(m => m.label !== 'Honeymoon period' || m.months > 0);
     return this.darkHTML() + `<section class="card"><h3>What your rival will say</h3>${atk.length ? atk.map(a => `<div class="row"><span>"The mayor ${a.line}"</span><b class="bad">−${a.v}</b></div>`).join('') : '<p class="muted small">Your record is clean, for now.</p>'}</section>
       <section class="card"><h3>Active policies & effects</h3>${mods.length ? mods.map(m => `<div class="row"><span>${esc(m.label)}</span><span class="${modApproval(m) >= 0 ? 'good' : 'bad'}">${m.approval ? fmtSigned(modApproval(m)) : ''} <small class="muted">${m.months < 0 ? 'permanent' : m.months + ' mo'}</small></span></div>`).join('') : '<p class="muted small">None yet.</p>'}</section>
-      <section class="card"><h3>Decisions you made</h3>${(G.choices || []).length ? G.choices.slice().reverse().map(c => `<div class="row"><span>${esc(c.title)}</span><small>${esc(c.label)}</small></div>`).join('') : '<p class="muted small">None yet.</p>'}</section>
+      <section class="card">${(G.choices || []).length ? this.recordHTML(moralRecord(), { title: 'Your record so far', all: true }) : '<h3>Your record so far</h3><p class="muted small">No hard choices yet. They are coming.</p>'}</section>
       <section class="card"><h3>Recent news</h3>${G.log.slice(-12).reverse().map(l => `<div class="logl ${l.k}"><small>${MONTHS[l.m % 12]} Y${Math.floor(l.m / 12) + 1}</small> ${esc(l.t)}</div>`).join('') || '<p class="muted small">Quiet so far.</p>'}</section>
       <section class="card"><h3>Start over</h3><p class="muted small">Leave ${esc(G.cityName)} and take an appointment somewhere new. The town stays behind, without you.</p>
         ${(() => { const a = abandonedTowns(); return a.length ? `<p class="muted small">Towns you left: ${a.map(t => `<b>${esc(t.name)}</b> (${t.pop} people)`).join(', ')}</p>` : ''; })()}
@@ -738,7 +738,7 @@ const UI = {
         const i = +btn.dataset.i, c = d.choices[i];
         G.decided[d.id] = G.month;
         if (!d.chain) G.nextDecision = nowM() + rnd(DECISION_GAP[0], DECISION_GAP[1]);
-        (G.choices = G.choices || []).push({ m: G.month, title: fillCast(d.title, cast), label: fillCast(c.label, cast) });
+        (G.choices = G.choices || []).push({ m: G.month, id: d.id, title: fillCast(d.title, cast), label: fillCast(c.label, cast), int: (fxs[i] && fxs[i].integrity) || 0 });
         log(`${fillCast(d.title, cast)}: ${fillCast(c.label, cast)}`, 'info');
         applyEffects(fxs[i]);
         if (c.folk) castEffects(c.folk, cast); else folkDecision(d, c, fxs[i]);
@@ -775,7 +775,7 @@ const UI = {
       const pimg = personPortrait(makeLook(o.seed, { age: 'adult', outfit: 'jacket' }));
       this.card(`<div class="kicker">${iconImg('people', 'ico big')} Election in 3 months</div><h2>A challenger appears</h2>
         <div class="opp"><img src="${pimg}" alt="Portrait of ${esc(o.name)}"><div><b>${esc(o.name)}</b><div class="muted">${o.title}</div><p class="small">${o.blurb}</p></div></div>
-        ${atk.length ? `<p class="small bad">${esc(o.name.split(' ')[0])} will tell voters that you ${atk.map(a => a.line).join(', and that you ')}.</p>` : ''}
+        ${atk.length ? `<p class="small bad">${esc(o.name.split(' ')[0])} will tell voters that the mayor ${atk.map(a => a.line).join(', and that the mayor ')}.</p>` : ''}
         <h3>How will you campaign?</h3><div class="choices">${campaignOptions().map((c, i) => `<button class="choice" data-i="${i}" ${G.money < c.cost ? 'disabled' : ''}><b>${c.label}</b><span class="tags">${c.tags.map(t => this.tagHTML(t)).join('')}</span></button>`).join('')}</div>`, 'decision');
       document.querySelectorAll('.choice').forEach(btn => btn.onclick = () => { chooseCampaign(campaignOptions()[+btn.dataset.i]); if (G.campaign.note) notify(G.campaign.note, 'bad'); log(`Campaign: ${G.campaign.label}`, 'info'); recompute(); this.close(); });
     });
@@ -789,9 +789,11 @@ const UI = {
         <div class="tally">${r.lines.map(l => `<div class="row"><span>${esc(l[0])}</span><b class="${l[1] >= 0 ? (l[0] === 'Public approval' ? '' : 'good') : 'bad'}">${l[0] === 'Public approval' ? l[1] + '%' : fmtSigned(l[1])}</b></div>`).join('')}
         <div class="row total"><span>Your vote share</span><b>${Math.round(r.total)}%</b></div><div class="row"><span>Needed</span><b>${r.need}%</b></div></div>
         <div class="votebar"><i class="${r.win ? 'good' : 'bad'}" style="width:${r.total}%"></i><em style="left:${r.need}%"></em></div>
+        ${(r.voices || []).length ? `<h3 class="rech">What the town remembered at the ballot box</h3><div class="voices">${r.voices.map(v => `<blockquote class="${v.good ? 'pro' : 'con'}">${folkFace(v.f, 'vface')}<div><span>${esc(v.f.name)}, ${esc(v.f.job.toLowerCase())}</span>${esc(v.text)}</div></blockquote>`).join('')}</div>` : ''}
         <p>${r.win ? `The people of ${esc(G.cityName)} want you back. ${esc(o.name)} concedes.` : r.exposed ? 'Investigators traced the extra ballots to your office. You are removed in disgrace.' : `${esc(o.name)} wins. Your time as mayor is over.`}</p>
-        <button class="btn primary" id="ok">${r.win ? `Begin term ${G.term + 1}` : 'See your legacy'}</button>`, 'election');
+        <div class="btnrow"><button class="btn primary" id="ok">${r.win ? `Begin term ${G.term + 1}` : 'See your legacy'}</button>${r.win && G.term >= 2 ? '<button class="btn" id="retire">Retire on your record</button>' : ''}</div>`, 'election');
       $('#ok').onclick = () => { this.next(); afterElection(r); this.renderPanel(); this.hud(); };
+      const rt = $('#retire'); if (rt) rt.onclick = () => { this.next(); endGame('retired', r); };
     });
   },
   showGameOver() {
@@ -800,12 +802,31 @@ const UI = {
     const found = endingsFound().length, total = Object.keys(ENDINGS).length;
     this.queue = [];
     this.modalOpen = true; $('#modal').classList.add('show');
-    this.card(`<div class="kicker">${iconImg(E.icon || 'warn', 'ico big')} ${E.kind === 'dark' ? 'A dark victory' : 'Game over'}</div><h2>${head}</h2><p>${why}</p>
+    this.card(`<div class="kicker">${iconImg(E.icon || 'warn', 'ico big')} ${E.kind === 'dark' ? 'A dark victory' : E.kind === 'win' ? 'Retired' : 'Game over'}</div><h2>${head}</h2><p>${why}</p>
+      ${this.recordHTML(moralRecord(), { title: `The ${esc(G.cityName)} Courier's last word`, max: 8 })}
       <div class="tally"><div class="row"><span>Time in office</span><b>${years} years</b></div><div class="row"><span>Elections won</span><b>${G.elections.filter(e => e.win).length}</b></div>
       <div class="row"><span>Peak population</span><b>${G.peakPop}</b></div><div class="row"><span>Final treasury</span><b>${fmtMoney(G.money)}</b></div></div>
       <p class="muted small">Endings found: <b>${found} of ${total}</b></p>
       <button class="btn primary" id="again">Start a new run</button>`, 'election' + (E.kind === 'dark' ? ' darkcard' : ''));
     $('#again').onclick = () => { this.modalOpen = false; this.showIntro(); };
+  },
+  // the record, read back: a verdict, the moments that made it, and the people it landed on
+  recordHTML(rec, o = {}) {
+    let ms = rec.moments.filter(x => o.all || Math.abs(x.int) >= 3 || x.breaking);
+    if (!o.all && o.max && ms.length > o.max) ms = ms.slice().sort((a, b) => Math.abs(b.int) - Math.abs(a.int)).slice(0, o.max).sort((a, b) => a.m - b.m);
+    if (o.all) ms = ms.slice().reverse();
+    const PK = { died: 'Died', passed: 'Passed away', left: 'Left town', critic: 'Has not forgiven you', friend: 'Still believes in you' };
+    return `<div class="record"><div class="rkick">${o.title || 'Your record'}</div><h3 class="rhead">${esc(rec.head)}</h3>${rec.lines.map(l => `<p class="small">${esc(l)}</p>`).join('')}
+      ${ms.length ? `<ol class="moments">${ms.map(x => `<li class="${x.int > 0 ? 'light' : x.int < 0 ? 'dark' : ''}${x.breaking ? ' breaking' : ''}"><small>${monthLabel(x.m)}</small><b>${esc(x.title)}</b> ${esc(x.text)}</li>`).join('')}</ol>` : ''}
+      ${rec.people.length ? `<div class="rpeople">${rec.people.slice(0, 6).map(p => `<div class="rp ${p.kind}">${folkFace(p.f, 'vface')}<div><b>${esc(p.f.name)}</b> <em>${PK[p.kind]}</em><span>${esc(p.text)}</span></div></div>`).join('')}</div>` : ''}</div>`;
+  },
+  // abandoning a town: the Ministry reads you its file before it offers you another
+  showFile(next) {
+    this.queue = []; this.modalOpen = true; $('#modal').classList.add('show');
+    this.card(`<div class="kicker">${iconImg('book', 'ico big')} Ministry of Settlement · Closing file</div><h2>${esc(G.cityName)}</h2>
+      ${this.recordHTML(moralRecord(), { title: 'What the file says', max: 7 })}
+      <button class="btn primary" id="ok">Read the Ministry's letter</button>`, 'election');
+    $('#ok').onclick = () => { this.modalOpen = false; next(); };
   },
   confirmAbandon() {
     if (!playing || G.gameOver) return;

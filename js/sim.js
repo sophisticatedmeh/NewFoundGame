@@ -698,12 +698,13 @@ function chooseCampaign(o) {
 function runElection() {
   const lines = [['Public approval', Math.round(G.approval)]];
   if (G.campaign) lines.push([`Campaign: ${G.campaign.label}`, G.campaign.bonus]);
-  for (const a of predictedAttacks()) lines.push([`Rival says you ${a.line}`, -a.v]);
+  for (const a of predictedAttacks()) lines.push([`Rival: "The mayor ${a.line}"`, -a.v]);
   for (const k in RIVAL_BOOSTS) if (G.flags[k]) lines.push(RIVAL_BOOSTS[k]);
   const donors = Math.round((G.fap.business - 55) * 0.12);
   if (donors) lines.push([donors > 0 ? 'Business owners fund your campaign' : 'Business owners fund your rival', donors]);
   if (cultLive()) { const C = G.dark.cult; const v = C.hostility >= 50 ? -Math.round(C.influence * 0.1) : Math.round(C.influence * 0.08); if (v) lines.push([v > 0 ? 'The Covenant tells its flock to vote for you' : 'The Covenant preaches against you', v]); }
   if (G.flags.mobVotes) lines.push(['The Syndicate "gets out the vote"', 6]);
+  const tv = townVoices(); if (tv.vote) lines.push([tv.vote > 0 ? 'Word of mouth from people you know' : 'People you know turn against you', tv.vote]);
   if (G.integrity >= 75) lines.push(['Voters trust you', 3]);
   else if (G.integrity <= 20) lines.push(['Voters think you are corrupt', -6]);
   else if (G.integrity <= 35) lines.push(['Doubts about your character', -3]);
@@ -713,7 +714,7 @@ function runElection() {
   const total = clamp(lines.reduce((a, l) => a + l[1], 0), 0, 100);
   const win = total >= G.need && !exposed;
   G.elections.push({ term: G.term, total, need: G.need, win });
-  return { lines, total, need: G.need, win, exposed, opponent: G.opponent };
+  return { lines, total, need: G.need, win, exposed, opponent: G.opponent, voices: tv.voices };
 }
 function afterElection(res) {
   if (!res.win) return endGame(res.exposed ? 'fraud' : 'lost', res);
@@ -802,7 +803,7 @@ function signLaw(id) {
   G.lawAt = nowM() + LAW_GAP;
   G.flags[l.flag] = true;
   applyEffects(fx);
-  (G.choices = G.choices || []).push({ m: G.month, title: 'Law signed', label: l.title });
+  (G.choices = G.choices || []).push({ m: G.month, id: l.id, law: true, tier: l.tier, title: 'Law signed', label: l.title, int: (fx.integrity || 0) - (l.tier - 1) * 2 });
   log(`Law signed: ${l.title}`, l.tier >= 4 ? 'bad' : 'info');
   notify(`You signed "${l.title}". ${l.seen}`, l.tier >= 4 ? 'bad' : 'info');
   // the people it lands on speak up, and so do the people it pleases
@@ -826,4 +827,71 @@ function lawsDaily() {
   }
   if (n === 0) G.lawSeen = 0;
   UI.lawDot = n > (G.lawSeen || 0);
+}
+
+// ---- the record: what you did, read back to you ----
+const monthLabel = m => `${MONTHS[m % 12]}, Year ${Math.floor(m / 12) + 1}`;
+const lifeText = s => (s || '').replace(/^[A-Z][a-z]{2} Y\d+: /, '');
+function lastPost(f) { const p = (G.board || []).find(b => b.who === f.id); return p ? p.text : null; }
+// the newest thing they posted about you or your laws, from the right side: sign 1 for praise, -1 for complaint
+function postAbout(f, sign) { const p = (G.board || []).find(b => b.who === f.id && (b.mood || 0) * sign >= 0 && /mayor|law|town|desk|mill|you/i.test(b.text)); return p ? p.text : null; }
+function moralRecord() {
+  const ch = G.choices || [];
+  const moments = ch.map(c => {
+    const l = c.law ? lawById(c.id) : null;
+    const torn = l && G.laws[l.id] && G.laws[l.id].torn;
+    const title = c.law ? `The law: ${c.label}` : c.title;
+    const text = c.law ? `You signed it into the charter${torn ? ', and later tore it up' : ''}.` : `You chose "${c.label}".`;
+    return { m: c.m, title, text, int: c.int || 0, law: !!c.law, breaking: !!(l && l.breaking) };
+  });
+  // only choices that weighed on your conscience count toward the verdict, and the same ones are listed
+  const light = moments.filter(x => x.int >= 3).length, dark = moments.filter(x => x.int <= -3).length;
+  // the people: who died, who left, who will not forgive you, who would follow you anywhere
+  const folk = G.folk || [], people = [];
+  const natural = f => f.natural || /^Passed away peacefully/.test(lifeText(f.life[0])); // old age is not on your record
+  for (const f of folk.filter(f => f.gone === 'died' && !natural(f))) people.push({ f, kind: 'died', text: lifeText(f.life[0]) });
+  for (const f of folk.filter(f => f.gone === 'died' && natural(f)).slice(0, 1)) people.push({ f, kind: 'passed', text: 'Passed away peacefully. Not everything is your doing.' });
+  for (const f of folk.filter(f => f.gone === 'left')) people.push({ f, kind: 'left', text: lifeText(f.life[0]) });
+  const here = folk.filter(f => f.here);
+  const critic = here.filter(f => f.mem <= -15).sort((a, b) => a.mem - b.mem)[0];
+  const friend = here.filter(f => f.mem >= 15).sort((a, b) => b.mem - a.mem)[0];
+  if (critic) people.push({ f: critic, kind: 'critic', text: postAbout(critic, -1) || 'Crosses the street when they see you.' });
+  if (friend) people.push({ f: friend, kind: 'friend', text: postAbout(friend, 1) || 'Would vote for you tomorrow.' });
+  const ind = LAWS.filter(l => l.book === 'industry' && G.laws[l.id]).length, com = LAWS.filter(l => l.book === 'commons' && G.laws[l.id]).length;
+  const graves = G.graves || 0, i = G.integrity, dead = people.filter(p => p.kind === 'died').length;
+  let head;
+  if (hasLaw('company_charter')) head = 'The mayor who sold the town';
+  else if (hasLaw('common_ward')) head = 'The mayor who locked the gate';
+  else if (i >= 75 && graves === 0) head = 'The mayor who kept faith';
+  else if (i >= 60) head = 'A decent mayor in a hard place';
+  else if (i >= 40) head = 'A mayor of hard bargains';
+  else if (i >= 20) head = 'The mayor who did whatever it took';
+  else head = 'A name the town says quietly';
+  const years = G.month / 12, won = (G.elections || []).filter(e => e.win).length;
+  const lines = [];
+  lines.push(`${years < 1 ? 'Less than a year' : years.toFixed(1) + ' years'} in office, ${won ? `${won} election${won > 1 ? 's' : ''} won` : 'no elections won yet'}, ${G.peakPop} people at the town's peak.`);
+  const times = n => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
+  if (light + dark) lines.push(light && dark ? `You took the kinder road ${times(light)} and the harder one ${times(dark)}.` : light ? `Every hard choice you made, you made kindly.` : `When it came to it, you took the harder road every time.`);
+  if (ind || com) {
+    const b = ind >= com ? 'Industry' : 'the Commons', n = Math.max(ind, com);
+    lines.push(n >= 5 ? `You wrote the Book of ${b === 'Industry' ? 'Industry' : 'the Commons'} to its last page.` : n >= 3 ? `You chose the Book of ${b === 'Industry' ? 'Industry' : 'the Commons'}, and signed ${n} of its laws.` : `You signed ${ind + com} law${ind + com > 1 ? 's' : ''} into the town charter.`);
+  }
+  const named = Math.min(graves, dead);
+  if (graves) lines.push(`${graves} grave${graves > 1 ? 's stand' : ' stands'} behind the station.${named ? ` ${named === 1 ? (graves === 1 ? 'It belongs' : 'One of them belongs') : `${named} of them belong`} to someone you knew by name.` : ''}`);
+  return { head, lines, moments, people, light, dark, ind, com, graves };
+}
+// what the people you know will say on election night, and what it is worth at the ballot box
+function townVoices() {
+  const here = (G.folk || []).filter(f => f.here);
+  const out = [];
+  const friend = here.filter(f => f.mem >= 8).sort((a, b) => b.mem - a.mem)[0];
+  const critic = here.filter(f => f.mem <= -8).sort((a, b) => a.mem - b.mem)[0];
+  const FOR = ['I know what this mayor has done for us. I am voting to keep them.', 'Not perfect. But they listened when it mattered.'];
+  const AGAINST = ['I remember every one of their choices. So will the ballot box.', 'They had their chance. I watched what they did with it.'];
+  // their own words if they have posted about you or your laws, otherwise what they would say at the polls
+  const about = postAbout;
+  if (friend) out.push({ f: friend, text: about(friend, 1) || pick(FOR), good: true });
+  if (critic) out.push({ f: critic, text: about(critic, -1) || pick(AGAINST), good: false });
+  const avg = here.length ? here.reduce((a, f) => a + f.mem, 0) / here.length : 0;
+  return { voices: out, vote: here.length >= 3 ? clamp(Math.round(avg / 8), -3, 3) : 0 };
 }

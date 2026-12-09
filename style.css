@@ -269,6 +269,7 @@ input[type=range] { accent-color: var(--wood2); width: 100%; height: 28px; }
 .mcard.darkcard .choice { background: #3a3140; color: #f2eaf5; border-color: #120c14; }
 .mcard.darkcard .choice:hover { background: #473c4e; }
 .mcard.darkcard .gl em { color: #cdb8d6; }
+.mcard.darkcard .tally { background: rgba(255,255,255,0.06); border-color: #6a5672; color: #efe6f4; }
 .mcard.darkcard .tally .row { border-color: #4a3f50; }
 .chip.darkchip .sub { white-space: normal; font-size: 11.5px; line-height: 1.15; grid-column: 1 / -1; }
 
@@ -411,3 +412,27 @@ ul.life li { padding: 2px 0 2px 10px; border-left: 2px solid var(--parch3); }
 .choice.static { display: block; cursor: default; margin: 10px 0; }
 .lawwhy p { margin: 4px 0; }
 .mcard.breaking h2 { color: #ffd6c8; }
+
+/* ---- the record ---- */
+.record { margin: 10px 0 6px; }
+.record .rkick { font-family: var(--px); font-size: 12px; color: var(--ink2); text-transform: uppercase; letter-spacing: 1px; }
+.record .rhead { font-family: var(--px); font-size: 20px; margin: 2px 0 6px; }
+.record p { margin: 3px 0; }
+.moments { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
+.moments li { border-left: 4px solid var(--parch3); padding: 3px 8px; font-size: 13.5px; line-height: 1.35; background: rgba(255,255,255,0.35); border-radius: 0 4px 4px 0; }
+.moments li small { display: block; font-size: 11px; color: var(--ink2); }
+.moments li.light { border-color: var(--good); }
+.moments li.dark { border-color: var(--bad); }
+.moments li.breaking { border-left-width: 7px; font-weight: 700; }
+.rpeople { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px; margin-top: 8px; }
+.rp { display: flex; gap: 8px; align-items: flex-start; background: rgba(255,255,255,0.4); border-radius: 5px; padding: 6px; font-size: 13px; line-height: 1.3; }
+.rp em { font-style: normal; font-size: 11px; font-family: var(--px); color: var(--ink2); }
+.rp.died em, .rp.critic em { color: var(--bad); }
+.rp.friend em { color: var(--good); }
+.rp span { display: block; font-style: italic; color: var(--ink2); margin-top: 2px; }
+.rp.died .vface { filter: grayscale(1); opacity: 0.8; }
+.voices blockquote.pro { border-left-color: var(--good); }
+.voices blockquote.con { border-left-color: var(--bad); }
+h3.rech { font-family: var(--px); font-size: 15px; margin: 12px 0 0; }
+.mcard.darkcard .moments li, .mcard.darkcard .rp { background: rgba(255,255,255,0.06); }
+.mcard.darkcard .rp span, .mcard.darkcard .moments li small, .mcard.darkcard .record .rkick { color: #cdbfd6; }

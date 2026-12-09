@@ -264,7 +264,7 @@ function lifeEvent() {
   }
   const elders = here.filter(f => f.old && f.years >= 72);
   if (r < 0.5 && elders.length && Math.random() < 0.5) {
-    const f = pick(elders); f.here = false; f.gone = 'died'; folkLife(f, 'Passed away peacefully');
+    const f = pick(elders); f.here = false; f.gone = 'died'; f.natural = true; folkLife(f, 'Passed away peacefully');
     const o = posterFor('funeral', { not: f.id });
     if (o) boardPost(o, `${f.name} passed away last night. ${f.story.replace(/\.$/, '')}. We'll miss them.`, -1);
     if (f.partner) { const p = folkById(f.partner); if (p) { folkLife(p, `Lost ${first(f)}`); p.partner = null; } }

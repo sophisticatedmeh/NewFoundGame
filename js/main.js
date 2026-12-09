@@ -31,7 +31,7 @@ function abandonTown() {
   a.push({ name: G.cityName, pop: S.pop, years: +(G.month / 12).toFixed(1), term: G.term, seen: false });
   try { localStorage.setItem(ABANDON_KEY, JSON.stringify(a.slice(-12))); localStorage.removeItem(SAVE_KEY); } catch (e) { }
   playing = false; UI.setSpeed(0);
-  UI.showIntro();
+  UI.showFile(() => UI.showIntro());
 }
 function afterLoad() {
   const c = document.getElementById('coach'); if (c) c.remove();
